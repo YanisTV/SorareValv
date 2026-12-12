@@ -51,3 +51,10 @@ body{font-family:var(--body);font-size:16px;letter-spacing:.005em}
 @media(max-width:700px){.gallery-row{min-height:86px}.player-row{min-height:72px}}
 @media(max-width:950px){.table-head{font-size:8px;letter-spacing:0}.sort-header{min-width:0;white-space:normal;line-height:1.1;overflow-wrap:anywhere}}
 .gallery-row>.position-cell,.gallery-row>.stars-cell,.gallery-row>.score-cell,.gallery-row>.add-card{align-self:center;justify-self:center}.table-head>.sort-header:not([data-sort-key="name"]){justify-self:center}
+.followed-filter b{display:inline-grid;place-items:center;min-width:17px;height:17px;padding:0 4px;border-radius:10px;background:#303127;color:#d9e68c;font:600 9px var(--mono)}
+.player-meta{gap:7px}
+.player-main{display:flex;align-items:center;gap:4px;min-width:0}
+.player-main .player-row{flex:1;min-width:0}
+.follow-toggle{display:inline-grid;place-items:center;width:20px;height:20px;margin:-3px 0 -3px 3px;padding:0;border:1px solid #45464e;border-radius:6px;background:#202127;color:#999ba4;font-size:12px;line-height:1;cursor:pointer;transition:all .15s}
+.follow-toggle:hover{border-color:#a5ba55;color:#d7ee83;background:#282c20}
+.follow-toggle.is-followed{border-color:#778b37;background:#30371e;color:#d7ee83}

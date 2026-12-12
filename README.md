@@ -22,6 +22,8 @@ Garde cette fenêtre PowerShell ouverte. Dans ton navigateur, ouvre [http://loca
 
 La galerie se charge par pages de 50 cartes. **Charger la suite** ajoute la page suivante; la recherche porte sur les cartes déjà chargées. Les moyennes des lignes visibles se chargent automatiquement, deux joueurs à la fois, pour éviter de demander tout l’historique des 1 500 cartes. Sélectionne une carte pour ouvrir sa fiche complète, ou clique sur **+** pour l’ajouter à l’équipe. Tu peux aussi glisser une carte sur un emplacement du terrain.
 
+Clique sur le losange à côté d’un joueur pour l’ajouter à **Suivis**. Le filtre **Suivis** affiche uniquement cette sélection; elle reste enregistrée dans le navigateur et est séparée entre football et basketball.
+
 Le terrain affiche cinq emplacements Arcade au football (gardien, défenseur, milieu, attaquant, extra). En NBA, l’équipe affiche cinq joueurs; l’étoile choisit le MVP, dont le L10 est exclu du cap affiché. La projection additionne les moyennes L5 disponibles : AA+DS au football, score total en NBA. La composition reste locale dans le navigateur et n’est pas envoyée à Sorare.
 
 Le logo est repris depuis le fichier fourni et intégré à l’écran de connexion et à l’en-tête.

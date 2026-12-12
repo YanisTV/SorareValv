@@ -34,6 +34,11 @@ function startApp() {
     summaryFailed: new Set(),
     teams: { FOOTBALL: createFootballTeam(), NBA: createNbaTeam() }
   };
+  try {
+    state.followedPlayers = new Set(JSON.parse(localStorage.getItem('sorarevalv-followed-players') || '[]'));
+  } catch {
+    state.followedPlayers = new Set();
+  }
 
   const list = document.querySelector('#card-list');
   const detail = document.querySelector('#detail-panel');
@@ -94,6 +99,7 @@ function startApp() {
   search.addEventListener('input', renderCards);
   document.querySelector('#available-only').addEventListener('change', renderCards);
   document.querySelector('#hide-dnp').addEventListener('change', renderCards);
+  document.querySelector('#followed-only').addEventListener('change', renderCards);
   document.querySelector('#position-filter').addEventListener('change', event => { state.position = event.target.value; renderCards(); });
   document.querySelector('#tier-filter').addEventListener('change', event => { state.tier = event.target.value; renderCards(); });
   document.querySelector('#match-day-filter').addEventListener('change', event => { state.matchDay = event.target.value; renderCards(); });
@@ -184,6 +190,8 @@ function startApp() {
   loadCards(true);
 
   function currentTeam() { return state.teams[state.sport]; }
+  function followKey(card) { return `${state.sport}:${card.playerSlug || card.slug}`; }
+  function countFollowedPlayers() { return [...state.followedPlayers].filter(key => key.startsWith(`${state.sport}:`)).length; }
   function scoreKey(playerSlug, sport = state.sport) { return `${sport}:${playerSlug}`; }
 
   function setActiveSport() {
@@ -374,6 +382,7 @@ function startApp() {
     document.querySelector('#available-only').checked = true;
     document.querySelector('#hide-dnp').checked = false;
     document.querySelector('#position-filter').value = 'ALL';
+    document.querySelector('#followed-only').checked = false;
     document.querySelector('#tier-filter').value = 'ALL';
     document.querySelector('#match-day-filter').value = 'ALL';
     document.querySelector('#sort-select').value = state.sort;
@@ -394,6 +403,7 @@ function startApp() {
   }
 
   function renderCards() {
+    document.querySelector('#followed-count').textContent = String(countFollowedPlayers());
     const term = search.value.trim().toLocaleLowerCase('fr');
     const availableOnly = document.querySelector('#available-only').checked;
     const hideDnp = document.querySelector('#hide-dnp').checked;
@@ -416,16 +426,18 @@ function startApp() {
       const matchesDay = selectedDay === 'ALL' || (card.matchDate && localDateKey(card.matchDate) === selectedDay);
       const matchesAvailability = !availableOnly || !selectedPlayers.has(card.playerSlug);
       const matchesDnp = !hideDnp || String(card.tier || '').toUpperCase() !== 'DNP';
+      const matchesFollowed = !document.querySelector('#followed-only').checked || state.followedPlayers.has(followKey(card));
       const matchesStars = minStars <= 0 || (stars != null && stars >= minStars);
       const matchesL5 = (minScore == null || score == null || score >= minScore) && (maxScore == null || score == null || score <= maxScore);
       const matchesL10 = (minL10 == null || l10 == null || l10 >= minL10) && (maxL10 == null || l10 == null || l10 <= maxL10);
-      return matchesText && (state.rarity === 'ALL' || card.rarity === state.rarity) && matchesPosition && matchesTier && matchesDay && matchesAvailability && matchesDnp && matchesStars && matchesL5 && matchesL10;
+      return matchesText && (state.rarity === 'ALL' || card.rarity === state.rarity) && matchesPosition && matchesTier && matchesDay && matchesAvailability && matchesDnp && matchesFollowed && matchesStars && matchesL5 && matchesL10;
     });
     filtered.sort((a, b) => compareCards(a, b, state.sort, state));
     if (!filtered.length) {
-      list.innerHTML = `<div class="empty-list">${term && state.hasNextPage ? 'Aucun résultat dans les cartes chargées. Charge la suite pour étendre la recherche.' : 'Aucune carte ne correspond à ces filtres.'}</div>`;
+      const noFollowedPlayers = document.querySelector('#followed-only').checked && countFollowedPlayers() === 0;
+      list.innerHTML = `<div class="empty-list">${noFollowedPlayers ? 'Aucun joueur suivi pour le moment. Clique sur ◇ dans une ligne pour garder un joueur sous la main.' : term && state.hasNextPage ? 'Aucun résultat dans les cartes chargées. Charge la suite pour étendre la recherche.' : 'Aucune carte ne correspond à ces filtres.'}</div>`;
       document.querySelector('#search-hint').textContent = `0 / ${state.cards.length} chargées`;
-      loadMore.hidden = !state.hasNextPage;
+      loadMore.hidden = noFollowedPlayers || !state.hasNextPage;
       return;
     }
     document.querySelector('#search-hint').textContent = `${filtered.length} affichées / ${state.cards.length} chargées`;
@@ -452,10 +464,19 @@ function startApp() {
         ? `<span class="player-next-game">${escapeHtml(formatMatchBadge(card.matchDate))}${card.matchHomeTeam ? ` · ${escapeHtml(card.matchHomeTeam)}${card.matchAwayTeam ? `–${escapeHtml(card.matchAwayTeam)}` : ''}` : ''}</span>`
         : '<span class="player-next-game no-match">Pas de match annoncé</span>';
       const alreadyInTeam = Object.values(currentTeam().slots).some(member => member?.playerSlug === card.playerSlug);
-      row.innerHTML = `<button type="button" class="player-row${state.selectedSlug === card.playerSlug ? ' selected' : ''}" aria-label="Afficher ${escapeHtml(card.name)}"><span class="player-avatar">${avatarMarkup(initials, card.imageUrl)}</span><span class="player-info"><span class="player-name">${escapeHtml(card.name)}</span><span class="player-meta"><span>${escapeHtml(card.rarity || 'Carte')}</span><span class="meta-separator">·</span><span>${escapeHtml(tierLabel(card.tier || 'Sorare'))}</span></span>${nextGame}</span></button><span class="position-cell">${escapeHtml(positions.map(shortPosition).join('/ ') || '—')}</span><span class="stars-cell">${starsMarkup}</span><span class="score-cell projection-cell" title="Projection Sorare du joueur">${card.projection == null ? '—' : format(card.projection)}</span><span class="score-cell">${recent}</span><span class="score-cell l10-aa-cell" ${l10AaHidden}>${l10Aa}</span><span class="score-cell secondary-score">${secondary}</span><button type="button" class="add-card${alreadyInTeam ? ' already-in-team' : ''}" title="${alreadyInTeam ? 'Déjà dans l’équipe' : 'Ajouter à l’équipe'}" aria-label="${alreadyInTeam ? 'Déjà dans l’équipe' : `Ajouter ${escapeHtml(card.name)} à l’équipe}`}" ${alreadyInTeam ? 'disabled' : ''}>${alreadyInTeam ? '✓' : '+'}</button>`;
+      const isFollowed = state.followedPlayers.has(followKey(card));
+      row.innerHTML = `<div class="player-main"><button type="button" class="player-row${state.selectedSlug === card.playerSlug ? ' selected' : ''}" aria-label="Afficher la fiche de ${escapeHtml(card.name)}"><span class="player-avatar">${avatarMarkup(initials, card.imageUrl)}</span><span class="player-info"><span class="player-name">${escapeHtml(card.name)}</span><span class="player-meta"><span>${escapeHtml(card.rarity || 'Carte')}</span><span class="meta-separator">·</span><span>${escapeHtml(tierLabel(card.tier || 'Sorare'))}</span></span>${nextGame}</span></button><button type="button" class="follow-toggle${isFollowed ? ' is-followed' : ''}" aria-pressed="${isFollowed}" title="${isFollowed ? 'Retirer des joueurs suivis' : 'Ajouter aux joueurs suivis'}" aria-label="${isFollowed ? 'Ne plus suivre' : 'Suivre'} ${escapeHtml(card.name)}">${isFollowed ? '◆' : '◇'}</button></div><span class="position-cell">${escapeHtml(positions.map(shortPosition).join('/ ') || '—')}</span><span class="stars-cell">${starsMarkup}</span><span class="score-cell projection-cell" title="Projection Sorare du joueur">${card.projection == null ? '—' : format(card.projection)}</span><span class="score-cell">${recent}</span><span class="score-cell l10-aa-cell" ${l10AaHidden}>${l10Aa}</span><span class="score-cell secondary-score">${secondary}</span><button type="button" class="add-card${alreadyInTeam ? ' already-in-team' : ''}" title="${alreadyInTeam ? 'Déjà dans l’équipe' : 'Ajouter à l’équipe'}" aria-label="${alreadyInTeam ? 'Déjà dans l’équipe' : `Ajouter ${escapeHtml(card.name)} à l’équipe}`}" ${alreadyInTeam ? 'disabled' : ''}>${alreadyInTeam ? '✓' : '+'}</button>`;
       if (failed) row.classList.add('summary-failed');
       row.dataset.playerSlug = card.playerSlug || '';
       row.querySelector('.player-row').addEventListener('click', () => selectPlayer(card));
+      row.querySelector('.follow-toggle').addEventListener('click', event => {
+        event.stopPropagation();
+        const key = followKey(card);
+        if (state.followedPlayers.has(key)) state.followedPlayers.delete(key);
+        else state.followedPlayers.add(key);
+        try { localStorage.setItem('sorarevalv-followed-players', JSON.stringify([...state.followedPlayers])); } catch {}
+        renderCards();
+      });
       row.querySelector('.add-card').addEventListener('click', () => addCard(card));
       row.addEventListener('dragstart', event => {
         event.dataTransfer.setData('text/plain', card.slug);
