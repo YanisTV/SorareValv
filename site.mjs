@@ -1,0 +1,352 @@
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { dirname, extname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const host = '127.0.0.1';
+const port = Number(process.env.PORT || 3210);
+const redirectUri = process.env.SORARE_REDIRECT_URI || `http://localhost:${port}/callback`;
+const clientId = process.env.SORARE_CLIENT_ID;
+const clientSecret = process.env.SORARE_CLIENT_SECRET;
+const publicDir = join(dirname(fileURLToPath(import.meta.url)), 'public');
+
+let pendingState = null;
+let accessToken = null;
+const scoreCache = new Map();
+const summaryCache = new Map();
+const scheduleCache = new Map();
+
+const SCORE_QUERY = `query RecentPlayerScores($slug:String!,$first:Int!,$after:String){anyPlayer(slug:$slug){__typename slug displayName scores:allPlayerGameScores(first:$first,after:$after){edges{cursor node{__typename score scoreStatus anyGame{id date homeTeam{name} awayTeam{name}} ... on PlayerGameScore{allAroundScore decisiveScore{totalScore}} ... on BasketballPlayerGameScore{detailedScore{stat totalScore}}}} pageInfo{endCursor hasNextPage}}}}`;
+const SUMMARY_QUERY = `query PlayerSummary($slug:String!){anyPlayer(slug:$slug){aaL5:averageScore(type:LAST_FIVE_AVERAGE_ALL_AROUND_SCORE) aaL10:averageScore(type:LAST_TEN_PLAYED_AVERAGE_ALL_AROUND_SCORE) dsL5:averageScore(type:LAST_FIVE_AVERAGE_DECISIVE_SCORE) nbaL5:averageScore(type:LAST_FIVE_SO5_AVERAGE_SCORE) l10:averageScore(type:LAST_TEN_PLAYED_SO5_AVERAGE_SCORE)}}`;
+const SCHEDULE_QUERY = `query PlayerSchedule($slug:String!,$first:Int!){anyPlayer(slug:$slug){anyFutureGames(first:$first){nodes{id date statusTyped homeTeam{name} awayTeam{name} competition{name} so5Fixture{slug gameWeek shortDisplayName} playerGameScore(playerSlug:$slug){projectedScore}}}}}`;
+const FOOTBALL_GALLERY_QUERY = `query MyCards($sport:Sport!,$first:Int!,$after:String){currentUser{cards(first:$first,sport:$sport,after:$after){totalCount nodes{slug displayRarity cardEditionName formattedCardEditionName specialEdition gameplayTier gameplayTierStars anyPositions pictureUrl(derivative:"tinified") anyPlayer{slug displayName aaL5:averageScore(type:LAST_FIVE_AVERAGE_ALL_AROUND_SCORE) aaL10:averageScore(type:LAST_TEN_PLAYED_AVERAGE_ALL_AROUND_SCORE) dsL5:averageScore(type:LAST_FIVE_AVERAGE_DECISIVE_SCORE) nextClassicFixtureProjectedScore nextDailyFixtureProjectedScore nextGame{date homeTeam{name} awayTeam{name}}}} pageInfo{endCursor hasNextPage}}}}`;
+const NBA_GALLERY_QUERY = `query MyCards($sport:Sport!,$first:Int!,$after:String){currentUser{cards(first:$first,sport:$sport,after:$after){totalCount nodes{slug displayRarity cardEditionName formattedCardEditionName specialEdition gameplayTier gameplayTierStars anyPositions pictureUrl(derivative:"tinified") anyPlayer{slug displayName nbaL5:averageScore(type:LAST_FIVE_SO5_AVERAGE_SCORE) l10:averageScore(type:LAST_TEN_PLAYED_SO5_AVERAGE_SCORE) nextClassicFixtureProjectedScore nextDailyFixtureProjectedScore nextGame{date homeTeam{name} awayTeam{name}}}} pageInfo{endCursor hasNextPage}}}}`;
+
+function sendJson(res, status, value) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.end(JSON.stringify(value));
+}
+
+function sendPage(res, status, content, type = 'text/html; charset=utf-8') {
+  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
+  res.end(content);
+}
+
+function cardEditionBonus(card) {
+  const edition = [card.cardEditionName, card.formattedCardEditionName, card.specialEdition, card.displayRarity]
+    .filter(Boolean).join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  if (/legendary|legendaire/.test(edition)) return { edition: 'Légendaire', percent: 30 };
+  if (/\bholo\b/.test(edition)) return { edition: 'Holo', percent: 10 };
+  if (/\bshiny\b/.test(edition)) return { edition: 'Shiny', percent: 5 };
+  if (/\bstandard\b|\bcommon\b/.test(edition)) return { edition: 'Standard', percent: 0 };
+  // Standard is Sorare Set's default edition when no special edition is attached.
+  return { edition: 'Standard', percent: 0 };
+}
+
+async function graphql(query, variables) {
+  if (!accessToken) throw new Error('not_connected');
+  let lastError;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      const response = await fetch('https://api.sorare.com/graphql', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
+        body: JSON.stringify({ query, variables })
+      });
+      const body = await response.json().catch(() => ({}));
+      const graphErrors = (body.errors || []).map(error => error.message || '').join('; ');
+      const retryable = response.status === 429 || response.status >= 500
+        || /rate.?limit|too many requests|temporar|timeout|service unavailable/i.test(graphErrors);
+      if (!response.ok || body.errors?.length) {
+        lastError = new Error(`Sorare API ${response.status}: ${graphErrors || response.statusText || 'erreur inconnue'}`);
+        if (!retryable || attempt === 3) throw lastError;
+        const retryAfter = Number(response.headers.get('retry-after'));
+        await new Promise(resolve => setTimeout(resolve, Number.isFinite(retryAfter) && retryAfter > 0
+          ? Math.min(retryAfter * 1000, 10000)
+          : 700 * (attempt + 1)));
+        continue;
+      }
+      return body.data;
+    } catch (error) {
+      lastError = error;
+      if (error.message.startsWith('Sorare API ') && !/429|5\d\d|rate.?limit|too many requests|temporar|timeout|service unavailable/i.test(error.message)) throw error;
+      if (attempt === 3) throw error;
+      await new Promise(resolve => setTimeout(resolve, 700 * (attempt + 1)));
+    }
+  }
+  throw lastError || new Error('sorare_api_error');
+}
+
+async function readScores(player, sport) {
+  let after;
+  const records = [];
+  let calls = 0;
+  while (records.filter(row => row.scoreStatus === 'FINAL').length < 20 && calls < 16) {
+    const data = await graphql(SCORE_QUERY, { slug: player, first: 5, after });
+    calls++;
+    const result = data.anyPlayer;
+    if (!result) throw new Error('player_not_found');
+    const edges = result.scores.edges || [];
+    records.push(...edges.map(edge => edge.node));
+    const page = result.scores.pageInfo;
+    if (!page.hasNextPage || !edges.length) break;
+    after = page.endCursor;
+  }
+
+  const appearances = [];
+  let nonFinal = 0;
+  for (const row of records) {
+    if (row.scoreStatus === 'FINAL') appearances.push(row);
+    else nonFinal++;
+    if (appearances.length === 20) break;
+  }
+  const key = sport === 'FOOTBALL' ? 'allAroundScore' : 'score';
+  const average = rows => rows.length ? rows.reduce((sum, row) => sum + (Number(row[key]) || 0), 0) / rows.length : null;
+  const last5 = appearances.slice(0, 5);
+  const windows = [0, 1, 2, 3].map(index => {
+    const group = appearances.slice(index * 5, index * 5 + 5);
+    return {
+      count: group.length,
+      average: average(group),
+      ...(sport === 'FOOTBALL' ? {
+        dsAverage: group.length ? group.reduce((sum, row) => sum + (Number(row.decisiveScore?.totalScore) || 0), 0) / group.length : null
+      } : {})
+    };
+  });
+  const weighted = windows.every(window => window.count === 5 && window.average !== null)
+    ? windows.reduce((sum, window, index) => sum + window.average * [0.4, 0.3, 0.2, 0.1][index], 0)
+    : null;
+  const details = {};
+  if (sport === 'NBA' && last5.length) {
+    for (const row of last5) {
+      for (const item of row.detailedScore || []) details[item.stat] = (details[item.stat] || 0) + (Number(item.totalScore) || 0) / last5.length;
+    }
+  }
+  return {
+    sport,
+    player: player,
+    appearances: appearances.length,
+    nonFinal,
+    l5: average(last5),
+    dsL5: sport === 'FOOTBALL' && last5.length
+      ? last5.reduce((sum, row) => sum + (Number(row.decisiveScore?.totalScore) || 0), 0) / last5.length
+      : null,
+    weighted,
+    latestValues: last5.map(row => sport === 'FOOTBALL' ? row.allAroundScore : row.score),
+    games: appearances.map(row => ({
+      id: row.anyGame?.id || `${player}:${row.anyGame?.date || appearances.indexOf(row)}`,
+      date: row.anyGame?.date || null,
+      homeTeam: row.anyGame?.homeTeam?.name || null,
+      awayTeam: row.anyGame?.awayTeam?.name || null,
+      score: row[key],
+      ds: sport === 'FOOTBALL' ? row.decisiveScore?.totalScore ?? null : null,
+      stats: sport === 'NBA' ? (row.detailedScore || []).map(item => ({ stat: item.stat, value: item.totalScore })) : []
+    })),
+    statBreakdown: sport === 'NBA'
+      ? Object.entries(details).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 8)
+      : [],
+    windows
+  };
+}
+
+async function handleApi(req, res, url) {
+  if (!accessToken) return sendJson(res, 401, { error: 'not_connected' });
+  if (url.pathname === '/api/session') return sendJson(res, 200, { connected: true });
+
+  if (url.pathname === '/api/cards') {
+    const sport = url.searchParams.get('sport');
+    if (!['FOOTBALL', 'NBA'].includes(sport)) return sendJson(res, 400, { error: 'sport_invalid' });
+    const after = url.searchParams.get('after') || null;
+    try {
+      const data = await graphql(sport === 'FOOTBALL' ? FOOTBALL_GALLERY_QUERY : NBA_GALLERY_QUERY, { sport, first: 50, after });
+      const connection = data.currentUser?.cards;
+      if (!connection) throw new Error('gallery_unavailable');
+      return sendJson(res, 200, {
+        totalCount: connection.totalCount,
+        cards: connection.nodes.map(card => {
+          const editionBonus = cardEditionBonus(card);
+          return {
+            slug: card.slug,
+            rarity: card.displayRarity,
+            tier: card.gameplayTier,
+            stars: card.gameplayTierStars,
+            bonusPercent: editionBonus.percent,
+            bonusEdition: editionBonus.edition,
+            projection: card.anyPlayer?.nextClassicFixtureProjectedScore ?? card.anyPlayer?.nextDailyFixtureProjectedScore ?? null,
+            matchDate: card.anyPlayer?.nextGame?.date || null,
+            matchHomeTeam: card.anyPlayer?.nextGame?.homeTeam?.name || null,
+            matchAwayTeam: card.anyPlayer?.nextGame?.awayTeam?.name || null,
+            imageUrl: card.pictureUrl,
+            positions: card.anyPositions || [],
+            playerSlug: card.anyPlayer?.slug || null,
+            name: card.anyPlayer?.displayName || 'Joueur inconnu',
+            summary: card.anyPlayer ? {
+              l5: sport === 'FOOTBALL' ? card.anyPlayer.aaL5 : card.anyPlayer.nbaL5,
+              l10Aa: sport === 'FOOTBALL' ? card.anyPlayer.aaL10 : null,
+              dsL5: sport === 'FOOTBALL' ? card.anyPlayer.dsL5 : null,
+              l10: card.anyPlayer.l10 ?? null
+            } : null
+          };
+        }),
+        endCursor: connection.pageInfo.endCursor,
+        hasNextPage: connection.pageInfo.hasNextPage
+      });
+    } catch (error) {
+      console.error(`Sorare gallery page failed (${sport}):`, error.message);
+      return sendJson(res, 502, { error: 'gallery_unavailable', detail: error.message });
+    }
+  }
+
+  if (url.pathname === '/api/summary') {
+    const slug = url.searchParams.get('slug') || '';
+    const sport = url.searchParams.get('sport') || '';
+    if (!/^[a-z0-9-]{1,160}$/i.test(slug) || !['FOOTBALL', 'NBA'].includes(sport)) {
+      return sendJson(res, 400, { error: 'player_invalid' });
+    }
+    const cacheKey = `${sport}:${slug}`;
+    if (!summaryCache.has(cacheKey)) {
+      summaryCache.set(cacheKey, graphql(SUMMARY_QUERY, { slug }).then(data => data.anyPlayer || null).catch(() => null));
+    }
+    const summary = await summaryCache.get(cacheKey);
+    if (!summary) {
+      summaryCache.delete(cacheKey);
+      return sendJson(res, 502, { error: 'summary_unavailable' });
+    }
+    return sendJson(res, 200, {
+      l5: sport === 'FOOTBALL' ? summary.aaL5 : summary.nbaL5,
+      l10Aa: sport === 'FOOTBALL' ? summary.aaL10 : null,
+      dsL5: sport === 'FOOTBALL' ? summary.dsL5 : null,
+      l10: summary.l10
+    });
+  }
+
+  if (url.pathname === '/api/player') {
+    const slug = url.searchParams.get('slug') || '';
+    const sport = url.searchParams.get('sport') || '';
+    if (!/^[a-z0-9-]{1,160}$/i.test(slug) || !['FOOTBALL', 'NBA'].includes(sport)) {
+      return sendJson(res, 400, { error: 'player_invalid' });
+    }
+    const cacheKey = `${sport}:${slug}`;
+    if (!scoreCache.has(cacheKey)) {
+      scoreCache.set(cacheKey, readScores(slug, sport).catch(() => null));
+    }
+    const scores = await scoreCache.get(cacheKey);
+    if (!scores) {
+      scoreCache.delete(cacheKey);
+      return sendJson(res, 502, { error: 'scores_unavailable' });
+    }
+    return sendJson(res, 200, scores);
+  }
+
+  if (url.pathname === '/api/schedule') {
+    const slug = url.searchParams.get('slug') || '';
+    const sport = url.searchParams.get('sport') || '';
+    if (!/^[a-z0-9-]{1,160}$/i.test(slug) || !['FOOTBALL', 'NBA'].includes(sport)) {
+      return sendJson(res, 400, { error: 'player_invalid' });
+    }
+    const cacheKey = `${sport}:${slug}`;
+    if (!scheduleCache.has(cacheKey)) {
+      scheduleCache.set(cacheKey, graphql(SCHEDULE_QUERY, { slug, first: 30 }).then(data => data.anyPlayer?.anyFutureGames?.nodes || null).catch(() => null));
+    }
+    const games = await scheduleCache.get(cacheKey);
+    if (!games) {
+      scheduleCache.delete(cacheKey);
+      return sendJson(res, 502, { error: 'schedule_unavailable' });
+    }
+    return sendJson(res, 200, {
+      games: games.map(game => ({
+        id: game.id,
+        date: game.date,
+        status: game.statusTyped,
+        homeTeam: game.homeTeam?.name || 'Équipe domicile',
+        awayTeam: game.awayTeam?.name || 'Équipe extérieure',
+        competition: game.competition?.name || null,
+        fixture: game.so5Fixture?.shortDisplayName || null,
+        gameWeek: game.so5Fixture?.gameWeek ?? null,
+        projectedScore: game.playerGameScore?.projectedScore ?? null
+      }))
+    });
+  }
+
+  if (url.pathname === '/api/logout' && req.method === 'POST') {
+    accessToken = null;
+    scoreCache.clear();
+    summaryCache.clear();
+    scheduleCache.clear();
+    return sendJson(res, 200, { connected: false });
+  }
+  return sendJson(res, 404, { error: 'not_found' });
+}
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  if (url.pathname.startsWith('/api/')) return handleApi(req, res, url);
+
+  if (req.method !== 'GET') return sendPage(res, 405, 'Méthode refusée');
+  if (url.pathname === '/login') {
+    if (!clientId || !clientSecret) return sendPage(res, 500, 'Configuration Sorare manquante. Ferme cette fenêtre, configure les variables dans PowerShell puis relance le site.');
+    pendingState = randomBytes(32).toString('hex');
+    const auth = new URL('https://sorare.com/oauth/authorize');
+    auth.searchParams.set('client_id', clientId);
+    auth.searchParams.set('redirect_uri', redirectUri);
+    auth.searchParams.set('response_type', 'code');
+    auth.searchParams.set('scope', '');
+    auth.searchParams.set('state', pendingState);
+    res.writeHead(302, { location: auth.toString(), 'cache-control': 'no-store' });
+    return res.end();
+  }
+
+  if (url.pathname === '/callback') {
+    const returnedState = url.searchParams.get('state') || '';
+    if (!pendingState || returnedState.length !== pendingState.length || !timingSafeEqual(Buffer.from(returnedState), Buffer.from(pendingState))) {
+      return sendPage(res, 400, 'La vérification de sécurité a échoué. Recommence la connexion au site.');
+    }
+    pendingState = null;
+    if (url.searchParams.get('error')) return sendPage(res, 400, 'Connexion Sorare annulée. Aucune carte n’a été lue. <a href="/">Réessayer</a>');
+    const code = url.searchParams.get('code');
+    if (!code) return sendPage(res, 400, 'Sorare n’a pas renvoyé le code de connexion. <a href="/">Réessayer</a>');
+    try {
+      const response = await fetch('https://api.sorare.com/oauth/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, code, grant_type: 'authorization_code', redirect_uri: redirectUri })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.access_token) throw new Error('oauth_failed');
+      accessToken = result.access_token;
+      res.writeHead(302, { location: '/', 'cache-control': 'no-store' });
+      return res.end();
+    } catch {
+      accessToken = null;
+      return sendPage(res, 502, 'Connexion Sorare impossible. Vérifie le Client ID, le secret et l’URL de retour enregistrée dans Sorare. <a href="/">Réessayer</a>');
+    }
+  }
+
+  const staticFiles = {
+    '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+    '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
+    '/builder.css': ['builder.css', 'text/css; charset=utf-8'],
+    '/SorareValv-logo.png': ['SorareValv-logo.png', 'image/png']
+  };
+  if (staticFiles[url.pathname]) {
+    const [file, type] = staticFiles[url.pathname];
+    try { return sendPage(res, 200, await readFile(join(publicDir, file)), type); }
+    catch { return sendPage(res, 404, 'Fichier introuvable'); }
+  }
+
+  if (url.pathname === '/') {
+    try {
+      let page = await readFile(join(publicDir, 'index.html'), 'utf8');
+      page = page.replace('<!-- CONNECTION_STATE -->', accessToken
+        ? '<span id="server-session" data-connected="true"></span>'
+        : '<span id="server-session" data-connected="false"></span>');
+      return sendPage(res, 200, page);
+    } catch {
+      return sendPage(res, 500, 'Le site n’a pas pu charger son interface.');
+    }
+  }
+  return sendPage(res, 404, 'Page introuvable');
+});
+
+server.listen(port, host, () => console.log(`SorareValv prêt sur http://localhost:${port}`));

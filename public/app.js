@@ -1,0 +1,1047 @@
+const sessionMarker = document.querySelector('#server-session');
+const loginView = document.querySelector('#login-view');
+const appView = document.querySelector('#app-view');
+const loadingView = document.querySelector('#loading-view');
+const isConnected = sessionMarker?.dataset.connected === 'true';
+
+if (isConnected) loadingView.hidden = false;
+else loginView.hidden = false;
+if (isConnected) startApp();
+
+function startApp() {
+  const createFootballTeam = () => ({ slots: { GK: null, DF: null, MD: null, FW: null, EXTRA: null }, mvp: null });
+  const createNbaTeam = () => ({ slots: { P1: null, P2: null, P3: null, P4: null, P5: null }, mvp: null });
+  const state = {
+    sport: 'FOOTBALL',
+    cards: [],
+    totalCount: 0,
+    endCursor: null,
+    hasNextPage: false,
+    rarity: 'ALL',
+    tier: 'ALL',
+    matchDay: 'ALL',
+    minBonus: 0,
+    position: 'GK',
+    sort: 'stars-desc',
+    loadAllSummariesForSort: false,
+    requestId: 0,
+    selectedSlug: null,
+    pendingSlot: 'GK',
+    addingCardSlug: null,
+    scoreCache: new Map(),
+    summaryCache: new Map(),
+    summaryInFlight: new Map(),
+    summaryPending: new Set(),
+    summaryFailed: new Set(),
+    teams: { FOOTBALL: createFootballTeam(), NBA: createNbaTeam() }
+  };
+
+  const list = document.querySelector('#card-list');
+  const detail = document.querySelector('#detail-panel');
+  const search = document.querySelector('#search');
+  const loadMore = document.querySelector('#load-more');
+  const galleryError = document.querySelector('#gallery-error');
+  const loadingRetry = document.querySelector('#loading-retry');
+  const pitch = document.querySelector('#pitch');
+  const summaryQueue = [];
+  let activeSummaries = 0;
+  let summaryFilterTimer = null;
+  loadingRetry.addEventListener('click', () => {
+    loadingRetry.hidden = true;
+    loadCards(state.cards.length === 0);
+  });
+  const summaryObserver = 'IntersectionObserver' in window
+    ? new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        summaryObserver.unobserve(entry.target);
+        const card = state.cards.find(item => item.slug === entry.target.dataset.cardSlug);
+        if (card?.playerSlug) {
+          const key = scoreKey(card.playerSlug);
+          if (!state.summaryCache.has(key) && !state.summaryFailed.has(key)) queueSummary(card, entry.target);
+        }
+      }
+    }, { root: list, rootMargin: '100px 0px' })
+    : null;
+
+  document.querySelectorAll('.sport-tab').forEach(button => button.addEventListener('click', () => {
+    if (button.dataset.sport === state.sport) return;
+    state.sport = button.dataset.sport;
+    appView.hidden = true;
+    loadingView.hidden = false;
+    state.cards = [];
+    state.totalCount = 0;
+    state.endCursor = null;
+    state.hasNextPage = false;
+    state.rarity = 'ALL';
+    state.tier = 'ALL';
+    state.matchDay = 'ALL';
+    state.minBonus = 0;
+    state.pendingSlot = state.sport === 'FOOTBALL' ? firstEmptyFootballSlot(state.teams.FOOTBALL) : null;
+    state.position = state.pendingSlot ? positionForSlot(state.pendingSlot) : 'ALL';
+    state.sort = 'stars-desc';
+    state.loadAllSummariesForSort = false;
+    state.selectedSlug = null;
+    search.value = '';
+    resetFilterControls();
+    setActiveSport();
+    renderPositionOptions();
+    syncPositionToPendingSlot();
+    renderTierOptions();
+    hideDetail();
+    renderTeam();
+    loadCards(true);
+  }));
+
+  search.addEventListener('input', renderCards);
+  document.querySelector('#available-only').addEventListener('change', renderCards);
+  document.querySelector('#hide-dnp').addEventListener('change', renderCards);
+  document.querySelector('#position-filter').addEventListener('change', event => { state.position = event.target.value; renderCards(); });
+  document.querySelector('#tier-filter').addEventListener('change', event => { state.tier = event.target.value; renderCards(); });
+  document.querySelector('#match-day-filter').addEventListener('change', event => { state.matchDay = event.target.value; renderCards(); });
+  document.querySelector('#bonus-filter').addEventListener('change', event => { state.minBonus = Number(event.target.value) || 0; renderCards(); });
+  document.querySelector('#sort-select').addEventListener('change', event => {
+    state.sort = event.target.value;
+    state.loadAllSummariesForSort = isMetricSort(state.sort);
+    renderSortHeaders();
+    renderCards();
+    if (state.loadAllSummariesForSort) ensureSummariesForLoaded();
+  });
+  document.querySelectorAll('.sort-header').forEach(button => button.addEventListener('click', () => {
+    const key = button.dataset.sortKey;
+    const currentColumn = sortColumn(state.sort);
+    const direction = currentColumn === key && state.sort.endsWith('-desc') ? 'asc' : 'desc';
+    if (key === 'name') state.sort = `name-${direction}`;
+    else if (key === 'position') state.sort = `position-${direction}`;
+    else if (key === 'stars') state.sort = `stars-${direction}`;
+    else if (key === 'projection') state.sort = `projection-${direction}`;
+    else if (key === 'l5') state.sort = `l5-${direction}`;
+    else if (key === 'l10Aa') state.sort = `l10aa-${direction}`;
+    else state.sort = `${state.sport === 'NBA' ? 'l10' : 'ds'}-${direction}`;
+    state.loadAllSummariesForSort = isMetricSort(state.sort);
+    document.querySelector('#sort-select').value = state.sort;
+    renderSortHeaders();
+    renderCards();
+    if (state.loadAllSummariesForSort) ensureSummariesForLoaded();
+  }));
+  document.querySelector('#min-stars').addEventListener('change', renderCards);
+  ['#min-score', '#max-score', '#min-l10', '#max-l10'].forEach(selector => {
+    document.querySelector(selector).addEventListener('input', () => {
+      renderCards();
+      clearTimeout(summaryFilterTimer);
+      if (hasScoreRange()) summaryFilterTimer = setTimeout(ensureSummariesForLoaded, 350);
+    });
+  });
+  document.querySelector('#reset-filters').addEventListener('click', () => {
+    state.rarity = 'ALL';
+    state.tier = 'ALL';
+    state.matchDay = 'ALL';
+    state.minBonus = 0;
+    state.position = 'ALL';
+    state.sort = 'stars-desc';
+    state.loadAllSummariesForSort = false;
+    resetFilterControls();
+    renderPositionOptions();
+    syncPositionToPendingSlot();
+    renderTierOptions();
+    renderRarityFilters();
+    renderCards();
+  });
+  document.querySelector('#refresh').addEventListener('click', () => {
+    appView.hidden = true;
+    loadingView.hidden = false;
+    state.cards = [];
+    state.endCursor = null;
+    state.hasNextPage = false;
+    state.rarity = 'ALL';
+    state.selectedSlug = null;
+    search.value = '';
+    hideDetail();
+    loadCards(true);
+  });
+  loadMore.addEventListener('click', () => loadCards(false));
+  document.querySelector('#clear-team').addEventListener('click', () => {
+    state.teams[state.sport] = state.sport === 'FOOTBALL' ? createFootballTeam() : createNbaTeam();
+    state.pendingSlot = state.sport === 'FOOTBALL' ? 'GK' : null;
+    syncPositionToPendingSlot();
+    setTeamMessage(state.sport === 'FOOTBALL'
+      ? 'Équipe vidée · poste gardien sélectionné. La galerie affiche uniquement les gardiens.'
+      : 'Équipe vidée. Ajoute des cartes depuis la galerie.');
+    renderTeam();
+    renderCards();
+  });
+  document.querySelector('#logout').addEventListener('click', async () => {
+    await fetch('/api/logout', { method: 'POST' }).catch(() => {});
+    location.reload();
+  });
+  document.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      search.focus();
+    }
+  });
+
+  setActiveSport();
+  renderPositionOptions();
+  renderSortHeaders();
+  renderTeam();
+  loadCards(true);
+
+  function currentTeam() { return state.teams[state.sport]; }
+  function scoreKey(playerSlug, sport = state.sport) { return `${sport}:${playerSlug}`; }
+
+  function setActiveSport() {
+    document.querySelectorAll('.sport-tab').forEach(button => {
+      const active = button.dataset.sport === state.sport;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-selected', String(active));
+    });
+    const football = state.sport === 'FOOTBALL';
+    document.querySelector('#builder-mode').textContent = football ? 'Football · Arcade' : 'Basketball · Set';
+    document.querySelector('#recent-column').dataset.label = football ? 'L5 AA' : 'L5 SCORE';
+    document.querySelector('#secondary-column').dataset.label = football ? 'L5 DS' : 'L10';
+    document.querySelector('#l10-aa-column').hidden = !football;
+    document.querySelectorAll('.l10-aa-cell').forEach(cell => { cell.hidden = !football; });
+    document.querySelector('#l10-min-wrap span').textContent = football ? 'L10 AA min' : 'L10 min';
+    document.querySelector('#l10-max-wrap span').textContent = football ? 'L10 AA max' : 'L10 max';
+    document.querySelector('#mvp-hint').hidden = football;
+    document.querySelector('#cap-summary').hidden = football;
+    document.querySelector('#nba-cap-note').hidden = football;
+    document.querySelector('#basketball-slots').hidden = football;
+    pitch.classList.toggle('football-pitch', football);
+    pitch.classList.toggle('basketball-pitch', !football);
+    pitch.querySelectorAll('.football-slot').forEach(slot => { slot.hidden = !football; });
+  }
+
+  async function loadCards(reset) {
+    const requestId = ++state.requestId;
+    const sport = state.sport;
+    galleryError.hidden = true;
+    loadMore.disabled = true;
+    loadMore.hidden = true;
+    if (reset) {
+      loadingRetry.hidden = true;
+      updateLoading(2, 'Connexion à Sorare…', 'Préparation de ta galerie');
+      state.cards = [];
+      state.endCursor = null;
+      state.hasNextPage = false;
+      list.innerHTML = '<div class="loading-detail"><div><div class="spinner"></div>Lecture de ta galerie…</div></div>';
+      document.querySelector('#loaded-count').textContent = 'Chargement de toutes tes cartes…';
+    } else loadMore.textContent = 'Chargement des cartes restantes…';
+    try {
+      while (true) {
+        if (requestId !== state.requestId || sport !== state.sport) return;
+        const params = new URLSearchParams({ sport });
+        if (state.endCursor) params.set('after', state.endCursor);
+        const response = await fetch(`/api/cards?${params}`);
+        const data = await response.json();
+        if (requestId !== state.requestId || sport !== state.sport) return;
+        if (!response.ok) throw new Error(data.detail || data.error || 'gallery_unavailable');
+        if (data.hasNextPage && (!data.cards.length || !data.endCursor || data.endCursor === state.endCursor)) {
+          throw new Error('Sorare a renvoyé une page vide ou un curseur répété. Réessaie dans quelques instants.');
+        }
+        state.cards.push(...data.cards);
+        for (const card of data.cards) {
+          if (card.playerSlug) state.summaryCache.set(scoreKey(card.playerSlug, sport), card.summary || null);
+        }
+        state.totalCount = data.totalCount;
+        state.endCursor = data.endCursor;
+        state.hasNextPage = data.hasNextPage;
+        document.querySelector('#card-count').textContent = data.totalCount.toLocaleString('fr-FR');
+        document.querySelector('#loaded-count').textContent = state.hasNextPage
+          ? `Chargement automatique… ${state.cards.length.toLocaleString('fr-FR')} / ${state.totalCount.toLocaleString('fr-FR')}`
+          : `${state.cards.length.toLocaleString('fr-FR')} sur ${state.totalCount.toLocaleString('fr-FR')} cartes chargées`;
+        updateLoading(5 + (state.cards.length / Math.max(state.totalCount, 1)) * 90,
+          'Chargement des cartes, matchs, bonus et scores L5…',
+          `${state.cards.length.toLocaleString('fr-FR')} / ${state.totalCount.toLocaleString('fr-FR')} cartes`);
+        if (!state.hasNextPage) break;
+      }
+      renderRarityFilters();
+      renderTierOptions();
+      renderMatchDayOptions();
+      renderCards();
+      if (hasScoreRange() || state.loadAllSummariesForSort) ensureSummariesForLoaded();
+      document.querySelector('#loaded-count').textContent = `${state.cards.length.toLocaleString('fr-FR')} sur ${state.totalCount.toLocaleString('fr-FR')} cartes chargées`;
+      loadMore.hidden = true;
+      loadMore.innerHTML = 'Charger la suite <span>↓</span>';
+      updateLoading(100, 'Cartes et données des joueurs chargées.', `${state.cards.length.toLocaleString('fr-FR')} cartes · scores L5 prêts`);
+      loadingView.hidden = true;
+      appView.hidden = false;
+    } catch (error) {
+      if (requestId !== state.requestId) return;
+      updateLoading(Math.min(95, Number(document.querySelector('#loading-percent').textContent.replace('%', '')) || 0),
+        error.message === 'not_connected' ? 'Ta session Sorare a expiré. Reconnecte-toi.' : 'Le chargement a été interrompu.',
+        `${state.cards.length.toLocaleString('fr-FR')} cartes reçues · tu peux réessayer`);
+      loadingRetry.hidden = false;
+    } finally {
+      if (requestId === state.requestId) loadMore.disabled = false;
+    }
+  }
+
+  function updateLoading(percent, message, count) {
+    const value = Math.max(0, Math.min(100, Math.round(percent)));
+    document.querySelector('#loading-percent').textContent = `${value}%`;
+    document.querySelector('#loading-orbit-percent').textContent = `${value}%`;
+    document.querySelector('.loading-meter').setAttribute('aria-valuenow', String(value));
+    document.querySelector('#loading-meter-fill').style.width = `${value}%`;
+    document.querySelector('#loading-message').textContent = message;
+    document.querySelector('#loading-count').textContent = count;
+  }
+
+  function renderRarityFilters() {
+    const container = document.querySelector('#rarity-filters');
+    const rarities = [...new Set(state.cards.map(card => card.rarity).filter(Boolean))];
+    container.innerHTML = '';
+    for (const rarity of ['ALL', ...rarities]) {
+      const button = document.createElement('button');
+      button.className = `filter-chip${state.rarity === rarity ? ' active' : ''}`;
+      button.textContent = rarity === 'ALL' ? 'Toutes raretés' : rarity;
+      button.addEventListener('click', () => {
+        state.rarity = rarity;
+        renderRarityFilters();
+        renderCards();
+      });
+      container.append(button);
+    }
+  }
+
+  function renderPositionOptions() {
+    const select = document.querySelector('#position-filter');
+    const options = state.sport === 'FOOTBALL'
+      ? [['ALL', 'Tous les postes'], ['GK', 'Gardien'], ['DEF', 'Défenseur'], ['MID', 'Milieu'], ['FWD', 'Attaquant'], ['EXTRA', 'Extra (hors gardien)']]
+      : [['ALL', 'Tous les postes'], ['GUARD', 'Garde'], ['FORWARD', 'Ailier'], ['CENTER', 'Pivot']];
+    select.innerHTML = options.map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
+    if (!options.some(([value]) => value === state.position)) state.position = 'ALL';
+    select.value = state.position;
+    const football = state.sport === 'FOOTBALL';
+    document.querySelector('#l10-min-wrap').hidden = !football;
+    document.querySelector('#l10-max-wrap').hidden = !football;
+    document.querySelectorAll('#sort-select option[value^="l10-"]').forEach(option => { option.disabled = football; });
+    document.querySelectorAll('#sort-select option[value^="l10aa-"]').forEach(option => { option.disabled = !football; });
+    document.querySelectorAll('#sort-select option[value^="ds-"]').forEach(option => { option.disabled = !football; });
+    if ((football && state.sort.startsWith('l10-')) || (!football && (state.sort.startsWith('ds-') || state.sort.startsWith('l10aa-')))) {
+      state.sort = 'stars-desc';
+      document.querySelector('#sort-select').value = state.sort;
+    }
+    renderSortHeaders();
+  }
+
+  function renderSortHeaders() {
+    const activeColumn = sortColumn(state.sort);
+    document.querySelectorAll('.sort-header').forEach(button => {
+      const label = button.dataset.label || button.textContent.trim();
+      button.dataset.label = label;
+      const active = button.dataset.sortKey === activeColumn;
+      const direction = state.sort.endsWith('-asc') ? '↑' : '↓';
+      button.innerHTML = `${escapeHtml(label)}<span class="sort-indicator" aria-hidden="true">${active ? direction : '↕'}</span>`;
+      if (active) button.setAttribute('aria-sort', state.sort.endsWith('-asc') ? 'ascending' : 'descending');
+      else button.removeAttribute('aria-sort');
+    });
+  }
+
+  function syncPositionToPendingSlot() {
+    if (state.sport !== 'FOOTBALL' || !state.pendingSlot) return;
+    state.position = positionForSlot(state.pendingSlot);
+    const select = document.querySelector('#position-filter');
+    if (select.querySelector(`option[value="${state.position}"]`)) select.value = state.position;
+  }
+
+  function renderTierOptions() {
+    const select = document.querySelector('#tier-filter');
+    const tiers = [...new Set(state.cards.map(card => card.tier).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'fr'));
+    if (state.tier !== 'ALL' && !tiers.includes(state.tier)) state.tier = 'ALL';
+    select.innerHTML = `<option value="ALL">Tous les tiers</option>${tiers.map(tier => `<option value="${escapeHtml(tier)}">${escapeHtml(tierLabel(tier))}</option>`).join('')}`;
+    select.value = state.tier;
+  }
+
+  function renderMatchDayOptions() {
+    const select = document.querySelector('#match-day-filter');
+    const days = new Map();
+    for (const card of state.cards) {
+      if (!card.matchDate) continue;
+      const key = localDateKey(card.matchDate);
+      if (!key) continue;
+      const entry = days.get(key) || { count: 0, timestamp: Date.parse(card.matchDate) };
+      entry.count++;
+      days.set(key, entry);
+    }
+    if (state.matchDay !== 'ALL' && !days.has(state.matchDay)) state.matchDay = 'ALL';
+    const options = [...days.entries()].sort((a, b) => a[1].timestamp - b[1].timestamp).map(([key, day]) => {
+      const label = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(day.timestamp));
+      return `<option value="${key}">${escapeHtml(label)} · ${day.count}</option>`;
+    }).join('');
+    select.innerHTML = `<option value="ALL">Tous les jours de match</option>${options}`;
+    select.value = state.matchDay;
+  }
+
+  function resetFilterControls() {
+    document.querySelector('#available-only').checked = true;
+    document.querySelector('#hide-dnp').checked = false;
+    document.querySelector('#position-filter').value = 'ALL';
+    document.querySelector('#tier-filter').value = 'ALL';
+    document.querySelector('#match-day-filter').value = 'ALL';
+    document.querySelector('#bonus-filter').value = '0';
+    document.querySelector('#sort-select').value = state.sort;
+    document.querySelector('#min-stars').value = '0';
+    ['#min-score', '#max-score', '#min-l10', '#max-l10'].forEach(selector => { document.querySelector(selector).value = ''; });
+  }
+
+  function hasScoreRange() {
+    return ['#min-score', '#max-score', '#min-l10', '#max-l10'].some(selector => document.querySelector(selector).value !== '');
+  }
+
+  function isMetricSort(sort) {
+    return /^(l10aa|l5|ds|l10)-/.test(sort);
+  }
+
+  function ensureSummariesForLoaded() {
+    for (const card of state.cards) if (card.playerSlug) queueSummary(card, null);
+  }
+
+  function renderCards() {
+    const term = search.value.trim().toLocaleLowerCase('fr');
+    const availableOnly = document.querySelector('#available-only').checked;
+    const hideDnp = document.querySelector('#hide-dnp').checked;
+    const minStars = Number(document.querySelector('#min-stars').value || 0);
+    const minScore = numberOrNull(document.querySelector('#min-score').value);
+    const maxScore = numberOrNull(document.querySelector('#max-score').value);
+    const minL10 = numberOrNull(document.querySelector('#min-l10').value);
+    const maxL10 = numberOrNull(document.querySelector('#max-l10').value);
+    const selectedDay = document.querySelector('#match-day-filter').value;
+    const minBonus = Number(document.querySelector('#bonus-filter').value || 0);
+    const selectedPlayers = new Set(Object.values(currentTeam().slots).filter(Boolean).map(member => member.playerSlug));
+    const filtered = state.cards.filter(card => {
+      const matchesText = !term || card.name.toLocaleLowerCase('fr').includes(term);
+      const scores = (card.playerSlug && state.scoreCache.get(scoreKey(card.playerSlug))) || (card.playerSlug && state.summaryCache.get(scoreKey(card.playerSlug))) || card.summary || null;
+      const score = scores?.l5 == null ? null : Number(scores.l5);
+      const currentL10 = state.sport === 'FOOTBALL' ? scores?.l10Aa : scores?.l10;
+      const l10 = currentL10 == null ? null : Number(currentL10);
+      const stars = card.stars == null ? null : Number(card.stars);
+      const matchesPosition = state.position === 'ALL' || positionMatches(card, state.position, state.sport);
+      const matchesTier = state.tier === 'ALL' || card.tier === state.tier;
+      const matchesDay = selectedDay === 'ALL' || (card.matchDate && localDateKey(card.matchDate) === selectedDay);
+      const bonusPercent = card.bonusPercent == null ? null : Number(card.bonusPercent);
+      const matchesBonus = minBonus <= 0 || (bonusPercent != null && bonusPercent >= minBonus);
+      const matchesAvailability = !availableOnly || !selectedPlayers.has(card.playerSlug);
+      const matchesDnp = !hideDnp || String(card.tier || '').toUpperCase() !== 'DNP';
+      const matchesStars = minStars <= 0 || (stars != null && stars >= minStars);
+      const matchesL5 = (minScore == null || score == null || score >= minScore) && (maxScore == null || score == null || score <= maxScore);
+      const matchesL10 = (minL10 == null || l10 == null || l10 >= minL10) && (maxL10 == null || l10 == null || l10 <= maxL10);
+      return matchesText && (state.rarity === 'ALL' || card.rarity === state.rarity) && matchesPosition && matchesTier && matchesDay && matchesBonus && matchesAvailability && matchesDnp && matchesStars && matchesL5 && matchesL10;
+    });
+    filtered.sort((a, b) => compareCards(a, b, state.sort, state));
+    if (!filtered.length) {
+      list.innerHTML = `<div class="empty-list">${term && state.hasNextPage ? 'Aucun résultat dans les cartes chargées. Charge la suite pour étendre la recherche.' : 'Aucune carte ne correspond à ces filtres.'}</div>`;
+      document.querySelector('#search-hint').textContent = `0 / ${state.cards.length} chargées`;
+      loadMore.hidden = !state.hasNextPage;
+      return;
+    }
+    document.querySelector('#search-hint').textContent = `${filtered.length} affichées / ${state.cards.length} chargées`;
+    const fragment = document.createDocumentFragment();
+    filtered.forEach(card => {
+      const row = document.createElement('div');
+      row.className = 'gallery-row';
+      row.draggable = true;
+      row.dataset.cardSlug = card.slug;
+      const initials = card.name.split(/\s+/).slice(0, 2).map(part => part[0] || '').join('').toUpperCase();
+      const positions = card.positions || [];
+      const key = card.playerSlug ? scoreKey(card.playerSlug) : '';
+      const scores = (key && state.scoreCache.get(key)) || (key && state.summaryCache.get(key)) || card.summary || null;
+      const pending = key && (state.summaryPending.has(key) || state.summaryInFlight.has(key));
+      const failed = key && state.summaryFailed.has(key);
+      const recent = scores?.l5 == null ? pending ? '…' : '—' : format(scores.l5);
+      const secondary = state.sport === 'FOOTBALL'
+        ? scores?.dsL5 == null ? pending ? '…' : '—' : format(scores.dsL5)
+        : scores?.l10 == null ? pending ? '…' : '—' : format(scores.l10);
+      const l10Aa = state.sport === 'FOOTBALL' && scores?.l10Aa != null ? format(scores.l10Aa) : '—';
+      const starsMarkup = renderStars(card.stars, 'player-stars');
+      const bonusLabel = card.bonusPercent == null ? '—' : `+${Number(card.bonusPercent).toLocaleString('fr-FR', { maximumFractionDigits: 2 })}%`;
+      const l10AaHidden = state.sport === 'NBA' ? 'hidden' : '';
+      const nextGame = card.matchDate
+        ? `<span class="player-next-game">${escapeHtml(formatMatchBadge(card.matchDate))}${card.matchHomeTeam ? ` · ${escapeHtml(card.matchHomeTeam)}${card.matchAwayTeam ? `–${escapeHtml(card.matchAwayTeam)}` : ''}` : ''}</span>`
+        : '<span class="player-next-game no-match">Pas de match annoncé</span>';
+      const alreadyInTeam = Object.values(currentTeam().slots).some(member => member?.playerSlug === card.playerSlug);
+      row.innerHTML = `<button type="button" class="player-row${state.selectedSlug === card.playerSlug ? ' selected' : ''}" aria-label="Afficher ${escapeHtml(card.name)}"><span class="player-avatar">${avatarMarkup(initials, card.imageUrl)}</span><span class="player-info"><span class="player-name">${escapeHtml(card.name)}</span><span class="player-meta"><span>${escapeHtml(card.rarity || 'Carte')}</span><span class="meta-separator">·</span><span>${escapeHtml(tierLabel(card.tier || 'Sorare'))}</span><span class="card-bonus" title="Bonus ${escapeHtml(card.bonusEdition || 'de l’édition')} : ${bonusLabel}">Bonus ${bonusLabel}</span></span>${nextGame}</span></button><span class="position-cell">${escapeHtml(positions.map(shortPosition).join('/ ') || '—')}</span><span class="stars-cell">${starsMarkup}</span><span class="score-cell projection-cell" title="Projection Sorare du joueur">${card.projection == null ? '—' : format(card.projection)}</span><span class="score-cell">${recent}</span><span class="score-cell l10-aa-cell" ${l10AaHidden}>${l10Aa}</span><span class="score-cell secondary-score">${secondary}</span><button type="button" class="add-card${alreadyInTeam ? ' already-in-team' : ''}" title="${alreadyInTeam ? 'Déjà dans l’équipe' : 'Ajouter à l’équipe'}" aria-label="${alreadyInTeam ? 'Déjà dans l’équipe' : `Ajouter ${escapeHtml(card.name)} à l’équipe}`}" ${alreadyInTeam ? 'disabled' : ''}>${alreadyInTeam ? '✓' : '+'}</button>`;
+      if (failed) row.classList.add('summary-failed');
+      row.dataset.playerSlug = card.playerSlug || '';
+      row.querySelector('.player-row').addEventListener('click', () => selectPlayer(card));
+      row.querySelector('.add-card').addEventListener('click', () => addCard(card));
+      row.addEventListener('dragstart', event => {
+        event.dataTransfer.setData('text/plain', card.slug);
+        event.dataTransfer.effectAllowed = 'copy';
+        row.classList.add('dragging');
+      });
+      row.addEventListener('dragend', () => row.classList.remove('dragging'));
+      fragment.append(row);
+      const needsSummary = card.playerSlug && !state.summaryCache.has(key) && !state.summaryFailed.has(key);
+      if (card.playerSlug && summaryObserver && needsSummary) summaryObserver.observe(row);
+    });
+    list.replaceChildren(fragment);
+    loadMore.hidden = !state.hasNextPage;
+  }
+
+  function queueSummary(card, row) {
+    const sport = state.sport;
+    const key = scoreKey(card.playerSlug, sport);
+    if (state.summaryCache.has(key) || state.summaryInFlight.has(key) || state.summaryPending.has(key) || state.summaryFailed.has(key)) return;
+    state.summaryPending.add(key);
+    row?.querySelectorAll('.score-cell').forEach(cell => { cell.textContent = '…'; });
+    summaryQueue.push({ card, sport, key });
+    drainSummaryQueue();
+  }
+
+  function drainSummaryQueue() {
+    while (activeSummaries < 2 && summaryQueue.length) {
+      const task = summaryQueue.shift();
+      activeSummaries++;
+      getQuickSummary(task.card, task.sport)
+        .catch(() => state.summaryFailed.add(task.key))
+        .finally(() => {
+          state.summaryPending.delete(task.key);
+          activeSummaries--;
+          if (task.sport === state.sport) renderCards();
+          drainSummaryQueue();
+        });
+    }
+  }
+
+  async function getQuickSummary(card, sport = state.sport) {
+    const key = scoreKey(card.playerSlug, sport);
+    if (state.summaryCache.has(key)) return state.summaryCache.get(key);
+    if (state.summaryInFlight.has(key)) return state.summaryInFlight.get(key);
+    const request = (async () => {
+      const response = await fetch(`/api/summary?sport=${encodeURIComponent(sport)}&slug=${encodeURIComponent(card.playerSlug)}`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'summary_unavailable');
+      state.summaryCache.set(key, data);
+      state.summaryFailed.delete(key);
+      const team = state.teams[sport];
+      Object.values(team.slots).forEach(member => {
+        if (member?.playerSlug === card.playerSlug && member.scores) member.scores = { ...member.scores, ...data };
+      });
+      if (sport === state.sport) {
+        renderCards();
+        renderTeam();
+      }
+      return data;
+    })();
+    state.summaryInFlight.set(key, request);
+    try { return await request; }
+    finally { state.summaryInFlight.delete(key); }
+  }
+
+  async function getPlayerScores(card, sport = state.sport) {
+    const key = scoreKey(card.playerSlug, sport);
+    const cached = state.scoreCache.get(key);
+    if (cached) return cached;
+    if (state.scoreCache.has(key)) return null;
+    const response = await fetch(`/api/player?sport=${encodeURIComponent(sport)}&slug=${encodeURIComponent(card.playerSlug)}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'scores_unavailable');
+    const summary = await getQuickSummary(card, sport).catch(() => null);
+    const fullScores = { ...data, l10: summary?.l10 ?? null, l10Aa: summary?.l10Aa ?? null };
+    state.scoreCache.set(key, fullScores);
+    if (sport === state.sport) {
+      renderCards();
+      renderTeam();
+    }
+    return fullScores;
+  }
+
+  async function selectPlayer(card) {
+    if (!card.playerSlug) return;
+    const sport = state.sport;
+    state.selectedSlug = card.playerSlug;
+    renderCards();
+    detail.hidden = false;
+    detail.classList.remove('empty-detail');
+    detail.innerHTML = '<div class="loading-detail"><div><div class="spinner"></div>Chargement des scores…</div></div>';
+    try {
+      const scores = await getPlayerScores(card, sport);
+      if (sport !== state.sport || state.selectedSlug !== card.playerSlug) return;
+      if (scores) {
+        renderDetail(card, scores);
+        loadPlayerSchedule(card, sport, scores);
+      }
+      else detail.innerHTML = `<div class="detail-content"><div class="eyebrow">FICHE JOUEUR</div><h2>${escapeHtml(card.name)}</h2><p class="insufficient">Les scores de ce joueur ne sont pas disponibles pour le moment.</p></div>`;
+    } catch {
+      if (sport !== state.sport || state.selectedSlug !== card.playerSlug) return;
+      detail.innerHTML = `<div class="detail-content"><div class="eyebrow">FICHE JOUEUR</div><h2>${escapeHtml(card.name)}</h2><p class="insufficient">Les scores de ce joueur ne sont pas disponibles pour le moment. Tu peux réessayer en le sélectionnant à nouveau.</p></div>`;
+    }
+  }
+
+  async function loadPlayerSchedule(card, sport, scores) {
+    try {
+      const response = await fetch(`/api/schedule?sport=${encodeURIComponent(sport)}&slug=${encodeURIComponent(card.playerSlug)}`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'schedule_unavailable');
+      if (sport !== state.sport || state.selectedSlug !== card.playerSlug) return;
+      renderGameDaySelector(scores.games || [], data.games || [], sport);
+    } catch {
+      if (sport !== state.sport || state.selectedSlug !== card.playerSlug) return;
+      renderGameDaySelector(scores.games || [], [], sport, true);
+    }
+  }
+
+  function renderGameDaySelector(history, upcoming, sport, scheduleUnavailable = false) {
+    const select = detail.querySelector('#game-day-select');
+    const display = detail.querySelector('#game-day-display');
+    if (!select || !display) return;
+    const futureGames = upcoming.filter(game => game.date).sort((a, b) => new Date(a.date) - new Date(b.date));
+    const pastGames = history.filter(game => game.date).sort((a, b) => new Date(b.date) - new Date(a.date));
+    const choices = [
+      ...futureGames.map((game, index) => ({ kind: 'upcoming', game, key: `upcoming-${game.id || index}` })),
+      ...pastGames.map((game, index) => ({ kind: 'history', game, key: `history-${game.id || index}` }))
+    ];
+    if (!choices.length) {
+      select.innerHTML = '<option>Aucun match disponible</option>';
+      select.disabled = true;
+      display.innerHTML = `<div class="schedule-empty">${scheduleUnavailable ? 'Calendrier Sorare indisponible pour le moment.' : 'Aucun match à venir ou historique disponible.'}</div>`;
+      return;
+    }
+    const formatDay = date => new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(date));
+    const formatTime = date => new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(new Date(date));
+    const groups = `${futureGames.length ? `<optgroup label="Prochains matchs">${choices.filter(choice => choice.kind === 'upcoming').map(choice => optionMarkupFrom(choice, formatDay, formatTime)).join('')}</optgroup>` : ''}${pastGames.length ? `<optgroup label="Derniers matchs">${choices.filter(choice => choice.kind === 'history').map(choice => optionMarkupFrom(choice, formatDay, formatTime)).join('')}</optgroup>` : ''}`;
+    select.innerHTML = groups;
+    select.disabled = false;
+    const renderChoice = () => {
+      const choice = choices.find(item => item.key === select.value) || choices[0];
+      display.innerHTML = renderGameDayCard(choice.game, choice.kind, sport);
+    };
+    select.value = choices[0].key;
+    select.addEventListener('change', renderChoice);
+    renderChoice();
+  }
+
+  function optionMarkupFrom(choice, formatDay, formatTime) {
+    const status = choice.kind === 'upcoming' ? 'À venir' : 'Joué';
+    return `<option value="${escapeHtml(choice.key)}">${status} · ${escapeHtml(formatDay(choice.game.date))} · ${escapeHtml(formatTime(choice.game.date))}</option>`;
+  }
+
+  function renderGameDayCard(game, kind, sport) {
+    const date = new Date(game.date);
+    const day = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(date);
+    const time = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(date);
+    const matchup = `${game.homeTeam || 'Équipe domicile'}  vs  ${game.awayTeam || 'Équipe extérieure'}`;
+    const score = kind === 'history'
+      ? sport === 'FOOTBALL'
+        ? `<strong class="game-score">AA ${format(game.score)}${game.ds == null ? '' : ` · DS ${format(game.ds)}`}</strong>`
+        : `<strong class="game-score">Score Sorare ${format(game.score)}</strong>`
+      : game.projectedScore == null ? '<strong class="game-score">Score prévu indisponible</strong>' : `<strong class="game-score">Projection Sorare ${format(game.projectedScore)}</strong>`;
+    const stats = sport === 'NBA' && kind === 'history' && game.stats?.length
+      ? `<div class="game-stat-chips">${game.stats.slice(0, 5).map(item => `<span>${escapeHtml(String(item.stat).replaceAll('_', ' ').toLowerCase())} <b>${format(item.value)}</b></span>`).join('')}</div>`
+      : '';
+    const fixture = game.fixture || (game.gameWeek != null ? `Gameweek ${game.gameWeek}` : game.competition) || (kind === 'upcoming' ? 'Match à venir' : 'Match terminé');
+    return `<div class="game-day-card"><div class="game-day-meta"><span class="game-state ${kind}">${kind === 'upcoming' ? 'À VENIR' : 'TERMINÉ'}</span><span>${escapeHtml(fixture)}</span></div><div class="game-day-time"><b>${escapeHtml(day)}</b><span>${escapeHtml(time)}</span></div><div class="game-matchup">${escapeHtml(matchup)}</div>${score}${stats}</div>`;
+  }
+
+  async function addCard(card, requestedSlot = null) {
+    if (!card.playerSlug) return;
+    if (state.addingCardSlug) {
+      setTeamMessage('Ajout en cours · attends la fin avant de choisir le joueur suivant.');
+      return;
+    }
+    const sport = state.sport;
+    const team = currentTeam();
+    if (Object.values(team.slots).some(member => member?.playerSlug === card.playerSlug)) {
+      setTeamMessage(`${card.name} est déjà dans l’équipe.`);
+      return;
+    }
+    const slot = requestedSlot || chooseSlot(card);
+    if (!slot) return;
+    if (state.sport === 'FOOTBALL' && !canPlay(card, slot)) {
+      setTeamMessage(`${card.name} ne correspond pas au poste ${slotLabel(slot)}.`);
+      state.pendingSlot = slot;
+      syncPositionToPendingSlot();
+      renderTeam();
+      renderCards();
+      return;
+    }
+    if (team.slots[slot]) {
+      setTeamMessage(`L’emplacement ${slotLabel(slot)} est déjà pris. Retire le joueur avant de le remplacer.`);
+      return;
+    }
+    state.addingCardSlug = card.playerSlug;
+    setTeamMessage(`Récupération des scores de ${card.name}…`);
+    try {
+      const scores = await getPlayerScores(card, sport);
+      const member = { ...card, scores };
+      team.slots[slot] = member;
+      if (sport === 'NBA' && !team.mvp) team.mvp = card.slug;
+      state.addingCardSlug = null;
+      if (sport === state.sport) {
+        if (sport === 'FOOTBALL') {
+          state.pendingSlot = firstEmptyFootballSlot(team);
+          if (state.pendingSlot) syncPositionToPendingSlot();
+          else {
+            state.position = 'ALL';
+            document.querySelector('#position-filter').value = 'ALL';
+          }
+          setTeamMessage(state.pendingSlot
+            ? `${card.name} ajouté · prochain poste : ${slotLabel(state.pendingSlot)}.`
+            : `${card.name} ajouté · équipe complète.`);
+        } else {
+          state.pendingSlot = null;
+          setTeamMessage(`${card.name} ajouté · tu peux encore compléter l’équipe.`);
+        }
+      }
+      renderTeam();
+      if (sport === state.sport) renderCards();
+    } catch {
+      const member = { ...card, scores: null };
+      team.slots[slot] = member;
+      if (sport === 'NBA' && !team.mvp) team.mvp = card.slug;
+      state.addingCardSlug = null;
+      if (sport === state.sport) {
+        if (sport === 'FOOTBALL') {
+          state.pendingSlot = firstEmptyFootballSlot(team);
+          if (state.pendingSlot) syncPositionToPendingSlot();
+          else {
+            state.position = 'ALL';
+            document.querySelector('#position-filter').value = 'ALL';
+          }
+        } else state.pendingSlot = null;
+        setTeamMessage(state.pendingSlot
+          ? `Carte ajoutée sans scores · prochain poste : ${slotLabel(state.pendingSlot)}.`
+          : `Carte ajoutée, mais Sorare n’a pas fourni les scores. La projection et le cap restent incomplets.`);
+      }
+      renderTeam();
+      if (sport === state.sport) renderCards();
+    }
+  }
+
+  function chooseSlot(card) {
+    const team = currentTeam();
+    if (state.pendingSlot) {
+      if (team.slots[state.pendingSlot]) {
+        setTeamMessage(`L’emplacement ${slotLabel(state.pendingSlot)} est déjà pris.`);
+        return null;
+      }
+      return state.pendingSlot;
+    }
+    if (state.sport === 'NBA') return Object.keys(team.slots).find(key => !team.slots[key]) || null;
+    const slot = firstEmptyFootballSlot(team);
+    if (!slot) setTeamMessage('Aucun emplacement compatible disponible. Choisis un emplacement libre sur le terrain.');
+    return slot || null;
+  }
+
+  function canPlay(card, slot) {
+    if (slot === 'EXTRA') return !isGoalkeeper(card);
+    if (slot === 'GK') return isGoalkeeper(card);
+    if (slot === 'DF') return hasPosition(card, 'DEFENDER');
+    if (slot === 'MD') return hasPosition(card, 'MIDFIELDER');
+    if (slot === 'FW') return hasPosition(card, 'FORWARD');
+    return false;
+  }
+
+  function handleDrop(event, slot) {
+    event.preventDefault();
+    const slug = event.dataTransfer.getData('text/plain');
+    const card = state.cards.find(item => item.slug === slug);
+    if (card) addCard(card, slot);
+  }
+
+  function attachSlotHandlers(slot) {
+    slot.addEventListener('click', event => {
+      const action = event.target.closest('[data-action]')?.dataset.action;
+      const key = slot.dataset.slot;
+      const member = currentTeam().slots[key];
+      if (action === 'remove') {
+        currentTeam().slots[key] = null;
+        if (currentTeam().mvp === member?.slug) currentTeam().mvp = firstMember()?.slug || null;
+        if (state.sport === 'FOOTBALL') {
+          state.pendingSlot = firstEmptyFootballSlot(currentTeam());
+          if (state.pendingSlot) syncPositionToPendingSlot();
+        }
+        setTeamMessage(state.pendingSlot
+          ? `${member.name} retiré · prochain poste : ${slotLabel(state.pendingSlot)}.`
+          : `${member.name} retiré de l’équipe.`);
+        renderTeam();
+        renderCards();
+        return;
+      }
+      if (action === 'mvp') {
+        currentTeam().mvp = member?.slug || null;
+        setTeamMessage(`${member.name} est le MVP. Son L10 sort du cap.`);
+        renderTeam();
+        return;
+      }
+      if (!member) {
+        state.pendingSlot = key;
+        syncPositionToPendingSlot();
+        const roleNames = { GK: 'gardiens', DF: 'défenseurs', MD: 'milieux', FW: 'attaquants', EXTRA: 'joueurs de champ' };
+        setTeamMessage(state.sport === 'FOOTBALL'
+          ? `Poste ${slotLabel(key)} sélectionné · la galerie affiche uniquement les ${roleNames[key] || 'joueurs compatibles'}.`
+          : `Emplacement ${slotLabel(key)} sélectionné. Clique sur + dans la galerie ou dépose une carte ici.`);
+        renderTeam();
+        renderCards();
+      }
+    });
+    slot.addEventListener('dragover', event => { event.preventDefault(); slot.classList.add('drop-hover'); });
+    slot.addEventListener('dragleave', () => slot.classList.remove('drop-hover'));
+    slot.addEventListener('drop', event => { slot.classList.remove('drop-hover'); handleDrop(event, slot.dataset.slot); });
+  }
+
+  function firstMember() { return Object.values(currentTeam().slots).find(Boolean) || null; }
+
+  function renderTeam() {
+    const football = state.sport === 'FOOTBALL';
+    if (!football) {
+      const wrapper = document.querySelector('#basketball-slots');
+      wrapper.innerHTML = '';
+      for (const key of Object.keys(currentTeam().slots)) {
+        const slot = document.createElement('button');
+        slot.type = 'button';
+        slot.className = 'player-slot nba-slot';
+        slot.dataset.slot = key;
+        slot.setAttribute('aria-label', `Emplacement ${key.slice(1)}`);
+        wrapper.append(slot);
+      }
+    }
+    const slots = [...pitch.querySelectorAll('.player-slot')];
+    slots.forEach(slot => {
+      const key = slot.dataset.slot;
+      const member = currentTeam().slots[key];
+      slot.hidden = football ? key.startsWith('P') : !key.startsWith('P');
+      slot.classList.toggle('football-slot', football);
+      slot.classList.toggle('filled', Boolean(member));
+      const nextFootballSlot = firstEmptyFootballSlot(currentTeam());
+      slot.classList.toggle('selected-slot', state.pendingSlot === key || (!state.pendingSlot && key === nextFootballSlot));
+      slot.disabled = false;
+      slot.title = !member ? `Choisir ${slotLabel(key)} · filtrer la galerie par poste.` : '';
+      slot.innerHTML = member ? renderSlotMember(member) : `<span class="slot-plus">+</span><span class="slot-label">${escapeHtml(slotLabel(key))}</span>`;
+      if (!slot.dataset.bound) {
+        attachSlotHandlers(slot);
+        slot.dataset.bound = 'true';
+      }
+    });
+
+    const members = Object.values(currentTeam().slots).filter(Boolean);
+    const projectionValues = members.map(member => prediction(member)).filter(value => value !== null);
+    const projection = projectionValues.reduce((sum, value) => sum + value, 0);
+    const projectionMissing = projectionValues.length < members.length;
+    document.querySelector('#team-projection').textContent = members.length
+      ? `${format(projection)}${projectionMissing ? ' +' : ''}`
+      : '—';
+    document.querySelector('#team-count').textContent = `${members.length} / 5`;
+    const capBlock = document.querySelector('#cap-summary');
+    capBlock.hidden = football;
+    if (!football) {
+      const nonMvp = members.filter(member => member.slug !== currentTeam().mvp);
+      const capValues = nonMvp.map(member => member.scores?.l10).filter(value => value != null);
+      const cap = capValues.reduce((sum, value) => sum + Number(value), 0);
+      const capMissing = capValues.length < nonMvp.length || members.length < 5;
+      const capLabel = `${format(cap)}${capMissing ? ' + ?' : ''} / 120`;
+      const capNode = document.querySelector('#team-cap');
+      capNode.textContent = capLabel;
+      capNode.classList.toggle('over-cap', cap > 120);
+      capNode.classList.toggle('incomplete-cap', capMissing);
+    }
+    document.querySelector('#basketball-slots').hidden = football;
+    pitch.classList.toggle('football-pitch', football);
+    pitch.classList.toggle('basketball-pitch', !football);
+  }
+
+  function renderSlotMember(member) {
+    const mvp = state.sport === 'NBA' && member.slug === currentTeam().mvp;
+    const metric = member.scores ? format(prediction(member)) : '—';
+    const initials = member.name.split(/\s+/).slice(0,2).map(part=>part[0]||'').join('').toUpperCase();
+    return `<span class="slot-member"><span class="slot-avatar">${avatarMarkup(initials, member.imageUrl)}</span><span class="slot-name">${escapeHtml(member.name)}</span><span class="slot-points">${metric}</span><span class="slot-actions">${state.sport === 'NBA' ? `<span class="slot-action star-action${mvp ? ' is-mvp' : ''}" data-action="mvp" title="${mvp ? 'MVP sélectionné' : 'Choisir comme MVP'}">★</span>` : ''}<span class="slot-action remove-action" data-action="remove" title="Retirer">×</span></span></span>`;
+  }
+
+  function prediction(member) {
+    if (!member.scores || member.scores.l5 == null) return null;
+    if (state.sport === 'FOOTBALL') {
+      if (member.scores.dsL5 == null) return null;
+      return Number(member.scores.l5) + Number(member.scores.dsL5);
+    }
+    return Number(member.scores.l5);
+  }
+
+  function renderDetail(card, scores) {
+    const football = state.sport === 'FOOTBALL';
+    detail.classList.toggle('detail-football', football);
+    detail.classList.toggle('detail-basketball', !football);
+    const weightedLabel = football ? 'AA pondéré · 20 matchs' : 'Score pondéré · 20 matchs';
+    const weightedValue = scores.weighted === null ? '—' : format(scores.weighted);
+    const titleMetric = football ? 'AA moyen · 5 derniers' : 'Score moyen · 5 derniers';
+    const ds = football ? `<article class="metric-card"><div class="metric-label">DS moyen · 5 derniers</div><div class="metric-value">${scores.dsL5 === null ? '—' : format(scores.dsL5)}</div><div class="metric-caption">Score décisif par apparition</div></article>` : '';
+    const bars = makeScoreBars(scores.latestValues || []);
+    const stats = football ? '' : renderStats(scores.statBreakdown || []);
+    const missing = scores.weighted === null
+      ? `<div class="insufficient">Indice pondéré affiché après 20 apparitions terminées. Pour le moment : ${scores.appearances}/20. Les scores non définitifs sont exclus.</div>`
+      : `<p class="detail-copy">Calcul pondéré sur quatre blocs de cinq apparitions (40 % / 30 % / 20 % / 10 %).</p>`;
+    const identity = card.positions?.length ? card.positions.map(shortPosition).join(' / ') : football ? 'Football' : 'NBA';
+    detail.hidden = false;
+    detail.classList.remove('empty-detail');
+    detail.innerHTML = `<div class="detail-content"><div class="detail-top detail-hero"><div class="detail-artwork">${avatarMarkup(card.name.split(/\s+/).slice(0,2).map(part=>part[0]||'').join('').toUpperCase(), card.imageUrl)}</div><div class="detail-title"><div class="eyebrow">${football ? 'RAPPORT JOUEUR · FOOTBALL' : 'SCOUT REPORT · BASKETBALL'}</div><h2>${escapeHtml(card.name)}</h2><div class="detail-tags"><span class="detail-tag">${escapeHtml(card.rarity || 'Carte')}</span><span class="detail-tag">${escapeHtml(identity)}</span>${card.tier ? `<span class="detail-tag tier">${escapeHtml(tierLabel(card.tier))}</span>` : ''}</div><div class="detail-hero-form"><span>FORME MOYENNE L5</span><b>${scores.l5 === null ? '—' : format(scores.l5)}</b><small>${scores.appearances} apparitions terminées disponibles</small></div></div></div><section class="player-schedule"><div class="schedule-heading"><div><div class="eyebrow">CALENDRIER</div><h3>Choisir un jour ou un match</h3></div><label class="schedule-picker"><span>JOUR</span><select id="game-day-select" disabled><option>Chargement du calendrier…</option></select></label></div><div id="game-day-display" class="game-day-display"><div class="schedule-empty">Chargement des prochains matchs…</div></div></section><div class="metric-grid"><article class="metric-card primary"><div class="metric-label">${titleMetric}</div><div class="metric-value">${scores.l5 === null ? '—' : format(scores.l5)}</div><div class="metric-caption">${scores.latestValues?.length || 0}/5 apparitions terminées</div></article>${ds}<article class="metric-card"><div class="metric-label">${weightedLabel}</div><div class="metric-value">${weightedValue}</div><div class="metric-caption">${scores.weighted === null ? 'En attente de données' : 'Indicateur de forme récente'}</div></article></div>${missing}<div class="section-title">Scores récents <small>du plus récent au plus ancien</small></div>${bars}${stats}<p class="detail-copy">${scores.nonFinal} score(s) non définitif(s) écarté(s) du calcul. Les historiques peuvent être incomplets selon le joueur.</p></div>`;
+    detail.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function makeScoreBars(values) {
+    if (!values.length) return '<div class="insufficient">Aucune apparition terminée disponible.</div>';
+    const numeric = values.map(value => Number(value) || 0);
+    const min = Math.min(0, ...numeric);
+    const max = Math.max(1, ...numeric);
+    const bars = numeric.map((value, index) => {
+      const height = Math.max(8, Math.round(14 + (value - min) / (max - min || 1) * 44));
+      return `<div class="score-bar-wrap"><span class="score-number">${format(value)}</span><span class="score-bar" style="height:${height}px"></span><span class="score-date">${index === 0 ? 'RÉCENT' : `-${index}`}</span></div>`;
+    }).join('');
+    return `<div class="score-bars">${bars}</div>`;
+  }
+
+  function renderStats(stats) {
+    if (!stats.length) return '';
+    return `<div class="section-title">Stats contributives <small>moyenne par match · L5</small></div><div class="stat-list">${stats.map(([name, value]) => `<div class="stat-item"><span>${escapeHtml(name.replaceAll('_', ' ').toLowerCase())}</span><b>${format(value)}</b></div>`).join('')}</div>`;
+  }
+
+  function hideDetail() { detail.hidden = true; }
+  function setTeamMessage(message) { document.querySelector('#team-message').textContent = message; }
+}
+
+function renderStars(value, className = 'player-stars') {
+  if (value == null || !Number.isFinite(Number(value))) return '<span class="stars-unavailable">—</span>';
+  const score = Math.max(0, Math.min(5, Number(value)));
+  const glyphs = Array.from({ length: 5 }, (_, index) => {
+    const fill = score - index;
+    const className = fill >= 0.9 ? 'star-full' : fill >= 0.4 ? 'star-half' : 'star-empty';
+    return `<span class="${className}">★</span>`;
+  }).join('');
+  return `<span class="${className}" title="${format(score)} étoiles">${glyphs}</span>`;
+}
+
+function numberOrNull(value) {
+  if (value == null || String(value).trim() === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function positionMatches(card, target, sport) {
+  if (sport === 'FOOTBALL') {
+    const role = { GK: isGoalkeeper(card), DEF: hasPosition(card, 'DEFENDER'), MID: hasPosition(card, 'MIDFIELDER'), FWD: hasPosition(card, 'FORWARD') };
+    if (target === 'EXTRA') return !isGoalkeeper(card);
+    return Boolean(role[target]);
+  }
+  const positions = (card.positions || []).map(position => String(position).toUpperCase().replace(/[\s-]+/g, '_'));
+  if (target === 'GUARD') return positions.some(position => position.includes('GUARD'));
+  if (target === 'CENTER') return positions.some(position => position.includes('CENTER'));
+  if (target === 'FORWARD') return positions.some(position => position.includes('FORWARD'));
+  return true;
+}
+
+function tierLabel(tier) {
+  const labels = { DNP: 'DNP', ROSTER: 'Effectif', IMPACT: 'Impact', STARTER: 'Titulaire', STAR: 'Star', ICON: 'Icône', SET: 'Set', PRO: 'Pro' };
+  return labels[String(tier).toUpperCase()] || tier;
+}
+
+function compareCards(a, b, sort, state) {
+  const nameCompare = String(a.name || '').localeCompare(String(b.name || ''), 'fr', { sensitivity: 'base' });
+  if (sort === 'name-asc') return nameCompare;
+  if (sort === 'name-desc') return -nameCompare;
+  if (sort.startsWith('position-')) {
+    const positionA = (a.positions || []).map(shortPosition).sort().join('/');
+    const positionB = (b.positions || []).map(shortPosition).sort().join('/');
+    const direction = sort.endsWith('-asc') ? 1 : -1;
+    return positionA.localeCompare(positionB, 'fr') * direction || nameCompare;
+  }
+  if (sort === 'rarity-asc') return String(a.rarity || '').localeCompare(String(b.rarity || ''), 'fr') || nameCompare;
+  if (sort.startsWith('stars-')) return compareNumber(a.stars, b.stars, sort.endsWith('-asc') ? 1 : -1) || nameCompare;
+  if (sort.startsWith('projection-')) return compareNumber(a.projection, b.projection, sort.endsWith('-asc') ? 1 : -1) || nameCompare;
+  if (sort.startsWith('bonus-')) return compareNumber(a.bonusPercent, b.bonusPercent, sort.endsWith('-asc') ? 1 : -1) || nameCompare;
+  if (sort.startsWith('match-')) return compareNumber(a.matchDate ? Date.parse(a.matchDate) : null, b.matchDate ? Date.parse(b.matchDate) : null, sort.endsWith('-asc') ? 1 : -1) || nameCompare;
+  const getScore = (card, key) => {
+    const cacheKey = `${state.sport}:${card.playerSlug}`;
+    const scores = state.scoreCache.get(cacheKey) || state.summaryCache.get(cacheKey) || card.summary;
+    return numberOrNull(scores?.[key]);
+  };
+  const direction = sort.endsWith('-asc') ? 1 : -1;
+  if (sort.startsWith('l10aa-')) return compareNumber(getScore(a, 'l10Aa'), getScore(b, 'l10Aa'), direction) || nameCompare;
+  if (sort.startsWith('l10-')) return compareNumber(getScore(a, 'l10'), getScore(b, 'l10'), direction) || nameCompare;
+  if (sort.startsWith('ds-')) return compareNumber(getScore(a, 'dsL5'), getScore(b, 'dsL5'), direction) || nameCompare;
+  if (sort.startsWith('l5-')) return compareNumber(getScore(a, 'l5'), getScore(b, 'l5'), direction) || nameCompare;
+  return compareNumber(getScore(a, 'l5'), getScore(b, 'l5'), -1) || nameCompare;
+}
+
+function sortColumn(sort) {
+  if (sort.startsWith('name-')) return 'name';
+  if (sort.startsWith('position-')) return 'position';
+  if (sort.startsWith('stars-')) return 'stars';
+  if (sort.startsWith('projection-')) return 'projection';
+  if (sort.startsWith('l5-')) return 'l5';
+  if (sort.startsWith('l10aa-')) return 'l10Aa';
+  if (sort.startsWith('ds-') || sort.startsWith('l10-')) return 'secondary';
+  return null;
+}
+
+function firstEmptyFootballSlot(team) {
+  return ['GK', 'DF', 'MD', 'FW', 'EXTRA'].find(key => !team.slots[key]) || null;
+}
+
+function positionForSlot(slot) {
+  return ({ GK: 'GK', DF: 'DEF', MD: 'MID', FW: 'FWD', EXTRA: 'EXTRA' })[slot] || 'ALL';
+}
+
+function compareNumber(a, b, direction = -1) {
+  const left = numberOrNull(a);
+  const right = numberOrNull(b);
+  if (left == null && right == null) return 0;
+  if (left == null) return 1;
+  if (right == null) return -1;
+  return (left - right) * direction;
+}
+
+function shortPosition(position) {
+  const value = String(position).toUpperCase().replace(/[\s-]+/g, '_');
+  const map = {
+    GOALKEEPER: 'GARD', DEFENDER: 'DEF', MIDFIELDER: 'MIL', FORWARD: 'ATT', COACH: 'ENTR.',
+    GUARD: 'G', CENTER: 'C', FORWARD_CENTER: 'F/C', POINT_GUARD: 'PG', SHOOTING_GUARD: 'SG',
+    SMALL_FORWARD: 'SF', POWER_FORWARD: 'PF', BASKETBALL_CENTER: 'C', BASKETBALL_FORWARD: 'F',
+    BASKETBALL_GUARD: 'G', UNKNOWN: '?'
+  };
+  if (map[value]) return map[value];
+  if (value.includes('GOALKEEPER')) return 'GARD';
+  if (value.includes('DEFENDER')) return 'DEF';
+  if (value.includes('MIDFIELDER')) return 'MIL';
+  if (value.includes('FORWARD') || value.includes('STRIKER')) return 'ATT';
+  return value.replaceAll('_', ' ');
+}
+
+function avatarMarkup(initials, imageUrl) {
+  if (!imageUrl || !/^https?:\/\//i.test(imageUrl)) return escapeHtml(initials);
+  return `<img src="${escapeHtml(imageUrl)}" alt="" loading="lazy" referrerpolicy="no-referrer">`;
+}
+
+function hasPosition(card, target) {
+  const aliases = { DEFENDER: ['DEFENDER', 'DEF'], MIDFIELDER: ['MIDFIELDER', 'MID'], FORWARD: ['FORWARD', 'FWD', 'ATTACKER', 'STRIKER', 'ATT'] };
+  return (card.positions || []).some(position => aliases[target].some(alias => String(position).toUpperCase().replace(/[\s-]+/g, '_').includes(alias)));
+}
+
+function isGoalkeeper(card) {
+  return (card.positions || []).some(position => /GOALKEEPER|\bGK\b/i.test(String(position)));
+}
+
+function slotLabel(slot) {
+  const labels = { GK: 'Gardien', DF: 'Défenseur', MD: 'Milieu', FW: 'Attaquant', EXTRA: 'Extra', P1: 'Joueur 1', P2: 'Joueur 2', P3: 'Joueur 3', P4: 'Joueur 4', P5: 'Joueur 5' };
+  return labels[slot] || slot;
+}
+
+function format(value) {
+  if (value == null || !Number.isFinite(Number(value))) return '—';
+  return Number(value).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
+function localDateKey(value) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '';
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function formatMatchBadge(value) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return 'Date inconnue';
+  return new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(date);
+}
+
+function escapeHtml(value = '') {
+  return String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
+}
