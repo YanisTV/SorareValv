@@ -14,8 +14,8 @@
 @media(max-width:700px){.filter-toolbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.filter-toggle,.filter-select,.filter-select:last-child{width:100%;min-width:0;max-width:none;height:33px;font-size:9px}.filter-select:last-child{grid-column:span 2}.filter-ranges{gap:4px}.compact-control{height:29px;padding:0 5px;font-size:8px}.compact-control input{width:34px;font-size:9px}.compact-control select{width:30px;font-size:9px}.reset-filters{height:29px;font-size:9px}.player-stars{font-size:8px;gap:0}.stars-cell{overflow:hidden}}
 :root{--body:'Segoe UI Variable','Segoe UI',Arial,sans-serif;--display:'Segoe UI Variable Display','Segoe UI',Arial,sans-serif;--mono:'Segoe UI Variable','Segoe UI',Arial,sans-serif}
 body{font-family:var(--body);font-size:16px;letter-spacing:.005em}
-.player-info{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0}.player-meta{flex-wrap:wrap}.card-bonus{padding:2px 5px;border:1px solid #65551f;border-radius:5px;background:#282416;color:#ffd43b;font:600 9px var(--mono);white-space:nowrap}.player-next-game{max-width:100%;overflow:hidden;color:#a6a8b0;font-size:9px;text-overflow:ellipsis;white-space:nowrap}.player-next-game:not(.no-match){color:#9fc6ad}.player-next-game.no-match{color:#696b74}.gallery-row{min-height:70px}.filter-toolbar #sort-select{flex:1;min-width:165px}.filter-toolbar #match-day-filter{min-width:150px}.filter-toolbar #bonus-filter{min-width:125px}
-@media(max-width:700px){.player-next-game{font-size:8px}.card-bonus{font-size:8px}.gallery-row{min-height:74px}.filter-toolbar #sort-select{grid-column:span 2}}
+.player-info{display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0}.player-meta{flex-wrap:wrap}.player-next-game{max-width:100%;overflow:hidden;color:#a6a8b0;font-size:9px;text-overflow:ellipsis;white-space:nowrap}.player-next-game:not(.no-match){color:#9fc6ad}.player-next-game.no-match{color:#696b74}.gallery-row{min-height:70px}.filter-toolbar #sort-select{flex:1;min-width:165px}.filter-toolbar #match-day-filter{min-width:150px}
+@media(max-width:700px){.player-next-game{font-size:8px}.gallery-row{min-height:74px}.filter-toolbar #sort-select{grid-column:span 2}}
 .player-row .player-avatar{width:46px;height:60px;border-radius:7px;border:1px solid #44454c;background:#24252c;color:#ffd43b;overflow:hidden}
 .gallery-row{min-height:75px;padding-top:7px;padding-bottom:7px}
 .player-row{gap:11px;padding:4px 0}
@@ -43,10 +43,10 @@ body{font-family:var(--body);font-size:16px;letter-spacing:.005em}
 @media(max-width:950px){.table-head,.gallery-row{grid-template-columns:minmax(0,1fr) 39px 46px 50px 45px 45px 27px}}
 @media(max-width:700px){.table-head,.gallery-row{grid-template-columns:minmax(0,1fr) 30px 33px 41px 36px 36px 22px}.projection-cell{font-size:7px}}
 /* Expanded player metrics and readable card badges */
-.table-head,.gallery-row{grid-template-columns:minmax(0,1fr) 40px 46px 48px 45px 48px 45px 28px}.player-meta{row-gap:4px}.card-bonus{padding:3px 6px;border-color:#8f7621;background:#332b12;color:#ffe277;font-size:9px;font-weight:700}.l10-aa-cell{color:#d2c2ff}
+.table-head,.gallery-row{grid-template-columns:minmax(0,1fr) 40px 46px 48px 45px 48px 45px 28px}.player-meta{row-gap:4px}.l10-aa-cell{color:#d2c2ff}
 @media(max-width:950px){.table-head,.gallery-row{grid-template-columns:minmax(0,1fr) 35px 40px 43px 40px 44px 40px 25px}}
-@media(max-width:700px){.table-head,.gallery-row{grid-template-columns:minmax(0,1fr) 31px 37px 37px 34px 39px 21px;gap:2px;padding-left:3px;padding-right:3px}.table-head [data-sort-key="position"],.gallery-row .position-cell{display:none}.projection-cell,.l10-aa-cell{font-size:7px}.card-bonus{padding:2px 4px;font-size:7px}}
-.player-info{flex:1;overflow:visible}.player-meta{display:flex;flex-wrap:wrap;align-items:center;min-width:0;overflow:visible}.card-bonus{display:inline-flex;align-items:center;line-height:1.35}
+@media(max-width:700px){.table-head,.gallery-row{grid-template-columns:minmax(0,1fr) 31px 37px 37px 34px 39px 21px;gap:2px;padding-left:3px;padding-right:3px}.table-head [data-sort-key="position"],.gallery-row .position-cell{display:none}.projection-cell,.l10-aa-cell{font-size:7px}}
+.player-info{flex:1;overflow:visible}.player-meta{display:flex;flex-wrap:wrap;align-items:center;min-width:0;overflow:visible}
 .gallery-row{min-height:92px;align-items:stretch}.player-row{height:100%;min-height:76px;align-self:stretch}.player-info{width:100%;gap:5px}.player-meta{align-content:flex-start;line-height:1.4}.player-next-game{display:block;width:100%;line-height:1.4;margin-top:1px}
 @media(max-width:700px){.gallery-row{min-height:86px}.player-row{min-height:72px}}
 @media(max-width:950px){.table-head{font-size:8px;letter-spacing:0}.sort-header{min-width:0;white-space:normal;line-height:1.1;overflow-wrap:anywhere}}

@@ -20,8 +20,8 @@ const scheduleCache = new Map();
 const SCORE_QUERY = `query RecentPlayerScores($slug:String!,$first:Int!,$after:String){anyPlayer(slug:$slug){__typename slug displayName scores:allPlayerGameScores(first:$first,after:$after){edges{cursor node{__typename score scoreStatus anyGame{id date homeTeam{name} awayTeam{name}} ... on PlayerGameScore{allAroundScore decisiveScore{totalScore}} ... on BasketballPlayerGameScore{detailedScore{stat totalScore}}}} pageInfo{endCursor hasNextPage}}}}`;
 const SUMMARY_QUERY = `query PlayerSummary($slug:String!){anyPlayer(slug:$slug){aaL5:averageScore(type:LAST_FIVE_AVERAGE_ALL_AROUND_SCORE) aaL10:averageScore(type:LAST_TEN_PLAYED_AVERAGE_ALL_AROUND_SCORE) dsL5:averageScore(type:LAST_FIVE_AVERAGE_DECISIVE_SCORE) nbaL5:averageScore(type:LAST_FIVE_SO5_AVERAGE_SCORE) l10:averageScore(type:LAST_TEN_PLAYED_SO5_AVERAGE_SCORE)}}`;
 const SCHEDULE_QUERY = `query PlayerSchedule($slug:String!,$first:Int!){anyPlayer(slug:$slug){anyFutureGames(first:$first){nodes{id date statusTyped homeTeam{name} awayTeam{name} competition{name} so5Fixture{slug gameWeek shortDisplayName} playerGameScore(playerSlug:$slug){projectedScore}}}}}`;
-const FOOTBALL_GALLERY_QUERY = `query MyCards($sport:Sport!,$first:Int!,$after:String){currentUser{cards(first:$first,sport:$sport,after:$after){totalCount nodes{slug displayRarity cardEditionName formattedCardEditionName specialEdition gameplayTier gameplayTierStars anyPositions pictureUrl(derivative:"tinified") anyPlayer{slug displayName aaL5:averageScore(type:LAST_FIVE_AVERAGE_ALL_AROUND_SCORE) aaL10:averageScore(type:LAST_TEN_PLAYED_AVERAGE_ALL_AROUND_SCORE) dsL5:averageScore(type:LAST_FIVE_AVERAGE_DECISIVE_SCORE) nextClassicFixtureProjectedScore nextDailyFixtureProjectedScore nextGame{date homeTeam{name} awayTeam{name}}}} pageInfo{endCursor hasNextPage}}}}`;
-const NBA_GALLERY_QUERY = `query MyCards($sport:Sport!,$first:Int!,$after:String){currentUser{cards(first:$first,sport:$sport,after:$after){totalCount nodes{slug displayRarity cardEditionName formattedCardEditionName specialEdition gameplayTier gameplayTierStars anyPositions pictureUrl(derivative:"tinified") anyPlayer{slug displayName nbaL5:averageScore(type:LAST_FIVE_SO5_AVERAGE_SCORE) l10:averageScore(type:LAST_TEN_PLAYED_SO5_AVERAGE_SCORE) nextClassicFixtureProjectedScore nextDailyFixtureProjectedScore nextGame{date homeTeam{name} awayTeam{name}}}} pageInfo{endCursor hasNextPage}}}}`;
+const FOOTBALL_GALLERY_QUERY = `query MyCards($sport:Sport!,$first:Int!,$after:String){currentUser{cards(first:$first,sport:$sport,after:$after){totalCount nodes{slug displayRarity gameplayTier gameplayTierStars anyPositions pictureUrl(derivative:"tinified") anyPlayer{slug displayName aaL5:averageScore(type:LAST_FIVE_AVERAGE_ALL_AROUND_SCORE) aaL10:averageScore(type:LAST_TEN_PLAYED_AVERAGE_ALL_AROUND_SCORE) dsL5:averageScore(type:LAST_FIVE_AVERAGE_DECISIVE_SCORE) nextClassicFixtureProjectedScore nextDailyFixtureProjectedScore nextGame{date homeTeam{name} awayTeam{name}}}} pageInfo{endCursor hasNextPage}}}}`;
+const NBA_GALLERY_QUERY = `query MyCards($sport:Sport!,$first:Int!,$after:String){currentUser{cards(first:$first,sport:$sport,after:$after){totalCount nodes{slug displayRarity gameplayTier gameplayTierStars anyPositions pictureUrl(derivative:"tinified") anyPlayer{slug displayName nbaL5:averageScore(type:LAST_FIVE_SO5_AVERAGE_SCORE) l10:averageScore(type:LAST_TEN_PLAYED_SO5_AVERAGE_SCORE) nextClassicFixtureProjectedScore nextDailyFixtureProjectedScore nextGame{date homeTeam{name} awayTeam{name}}}} pageInfo{endCursor hasNextPage}}}}`;
 
 function sendJson(res, status, value) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
@@ -31,17 +31,6 @@ function sendJson(res, status, value) {
 function sendPage(res, status, content, type = 'text/html; charset=utf-8') {
   res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
   res.end(content);
-}
-
-function cardEditionBonus(card) {
-  const edition = [card.cardEditionName, card.formattedCardEditionName, card.specialEdition, card.displayRarity]
-    .filter(Boolean).join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  if (/legendary|legendaire/.test(edition)) return { edition: 'Légendaire', percent: 30 };
-  if (/\bholo\b/.test(edition)) return { edition: 'Holo', percent: 10 };
-  if (/\bshiny\b/.test(edition)) return { edition: 'Shiny', percent: 5 };
-  if (/\bstandard\b|\bcommon\b/.test(edition)) return { edition: 'Standard', percent: 0 };
-  // Standard is Sorare Set's default edition when no special edition is attached.
-  return { edition: 'Standard', percent: 0 };
 }
 
 async function graphql(query, variables) {
@@ -165,14 +154,11 @@ async function handleApi(req, res, url) {
       return sendJson(res, 200, {
         totalCount: connection.totalCount,
         cards: connection.nodes.map(card => {
-          const editionBonus = cardEditionBonus(card);
           return {
             slug: card.slug,
             rarity: card.displayRarity,
             tier: card.gameplayTier,
             stars: card.gameplayTierStars,
-            bonusPercent: editionBonus.percent,
-            bonusEdition: editionBonus.edition,
             projection: card.anyPlayer?.nextClassicFixtureProjectedScore ?? card.anyPlayer?.nextDailyFixtureProjectedScore ?? null,
             matchDate: card.anyPlayer?.nextGame?.date || null,
             matchHomeTeam: card.anyPlayer?.nextGame?.homeTeam?.name || null,

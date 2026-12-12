@@ -20,7 +20,6 @@ function startApp() {
     rarity: 'ALL',
     tier: 'ALL',
     matchDay: 'ALL',
-    minBonus: 0,
     position: 'GK',
     sort: 'stars-desc',
     loadAllSummariesForSort: false,
@@ -76,7 +75,6 @@ function startApp() {
     state.rarity = 'ALL';
     state.tier = 'ALL';
     state.matchDay = 'ALL';
-    state.minBonus = 0;
     state.pendingSlot = state.sport === 'FOOTBALL' ? firstEmptyFootballSlot(state.teams.FOOTBALL) : null;
     state.position = state.pendingSlot ? positionForSlot(state.pendingSlot) : 'ALL';
     state.sort = 'stars-desc';
@@ -99,7 +97,6 @@ function startApp() {
   document.querySelector('#position-filter').addEventListener('change', event => { state.position = event.target.value; renderCards(); });
   document.querySelector('#tier-filter').addEventListener('change', event => { state.tier = event.target.value; renderCards(); });
   document.querySelector('#match-day-filter').addEventListener('change', event => { state.matchDay = event.target.value; renderCards(); });
-  document.querySelector('#bonus-filter').addEventListener('change', event => { state.minBonus = Number(event.target.value) || 0; renderCards(); });
   document.querySelector('#sort-select').addEventListener('change', event => {
     state.sort = event.target.value;
     state.loadAllSummariesForSort = isMetricSort(state.sort);
@@ -136,7 +133,6 @@ function startApp() {
     state.rarity = 'ALL';
     state.tier = 'ALL';
     state.matchDay = 'ALL';
-    state.minBonus = 0;
     state.position = 'ALL';
     state.sort = 'stars-desc';
     state.loadAllSummariesForSort = false;
@@ -252,7 +248,7 @@ function startApp() {
           ? `Chargement automatique… ${state.cards.length.toLocaleString('fr-FR')} / ${state.totalCount.toLocaleString('fr-FR')}`
           : `${state.cards.length.toLocaleString('fr-FR')} sur ${state.totalCount.toLocaleString('fr-FR')} cartes chargées`;
         updateLoading(5 + (state.cards.length / Math.max(state.totalCount, 1)) * 90,
-          'Chargement des cartes, matchs, bonus et scores L5…',
+          'Chargement des cartes, matchs et scores L5…',
           `${state.cards.length.toLocaleString('fr-FR')} / ${state.totalCount.toLocaleString('fr-FR')} cartes`);
         if (!state.hasNextPage) break;
       }
@@ -380,7 +376,6 @@ function startApp() {
     document.querySelector('#position-filter').value = 'ALL';
     document.querySelector('#tier-filter').value = 'ALL';
     document.querySelector('#match-day-filter').value = 'ALL';
-    document.querySelector('#bonus-filter').value = '0';
     document.querySelector('#sort-select').value = state.sort;
     document.querySelector('#min-stars').value = '0';
     ['#min-score', '#max-score', '#min-l10', '#max-l10'].forEach(selector => { document.querySelector(selector).value = ''; });
@@ -408,7 +403,6 @@ function startApp() {
     const minL10 = numberOrNull(document.querySelector('#min-l10').value);
     const maxL10 = numberOrNull(document.querySelector('#max-l10').value);
     const selectedDay = document.querySelector('#match-day-filter').value;
-    const minBonus = Number(document.querySelector('#bonus-filter').value || 0);
     const selectedPlayers = new Set(Object.values(currentTeam().slots).filter(Boolean).map(member => member.playerSlug));
     const filtered = state.cards.filter(card => {
       const matchesText = !term || card.name.toLocaleLowerCase('fr').includes(term);
@@ -420,14 +414,12 @@ function startApp() {
       const matchesPosition = state.position === 'ALL' || positionMatches(card, state.position, state.sport);
       const matchesTier = state.tier === 'ALL' || card.tier === state.tier;
       const matchesDay = selectedDay === 'ALL' || (card.matchDate && localDateKey(card.matchDate) === selectedDay);
-      const bonusPercent = card.bonusPercent == null ? null : Number(card.bonusPercent);
-      const matchesBonus = minBonus <= 0 || (bonusPercent != null && bonusPercent >= minBonus);
       const matchesAvailability = !availableOnly || !selectedPlayers.has(card.playerSlug);
       const matchesDnp = !hideDnp || String(card.tier || '').toUpperCase() !== 'DNP';
       const matchesStars = minStars <= 0 || (stars != null && stars >= minStars);
       const matchesL5 = (minScore == null || score == null || score >= minScore) && (maxScore == null || score == null || score <= maxScore);
       const matchesL10 = (minL10 == null || l10 == null || l10 >= minL10) && (maxL10 == null || l10 == null || l10 <= maxL10);
-      return matchesText && (state.rarity === 'ALL' || card.rarity === state.rarity) && matchesPosition && matchesTier && matchesDay && matchesBonus && matchesAvailability && matchesDnp && matchesStars && matchesL5 && matchesL10;
+      return matchesText && (state.rarity === 'ALL' || card.rarity === state.rarity) && matchesPosition && matchesTier && matchesDay && matchesAvailability && matchesDnp && matchesStars && matchesL5 && matchesL10;
     });
     filtered.sort((a, b) => compareCards(a, b, state.sort, state));
     if (!filtered.length) {
@@ -455,13 +447,12 @@ function startApp() {
         : scores?.l10 == null ? pending ? '…' : '—' : format(scores.l10);
       const l10Aa = state.sport === 'FOOTBALL' && scores?.l10Aa != null ? format(scores.l10Aa) : '—';
       const starsMarkup = renderStars(card.stars, 'player-stars');
-      const bonusLabel = card.bonusPercent == null ? '—' : `+${Number(card.bonusPercent).toLocaleString('fr-FR', { maximumFractionDigits: 2 })}%`;
       const l10AaHidden = state.sport === 'NBA' ? 'hidden' : '';
       const nextGame = card.matchDate
         ? `<span class="player-next-game">${escapeHtml(formatMatchBadge(card.matchDate))}${card.matchHomeTeam ? ` · ${escapeHtml(card.matchHomeTeam)}${card.matchAwayTeam ? `–${escapeHtml(card.matchAwayTeam)}` : ''}` : ''}</span>`
         : '<span class="player-next-game no-match">Pas de match annoncé</span>';
       const alreadyInTeam = Object.values(currentTeam().slots).some(member => member?.playerSlug === card.playerSlug);
-      row.innerHTML = `<button type="button" class="player-row${state.selectedSlug === card.playerSlug ? ' selected' : ''}" aria-label="Afficher ${escapeHtml(card.name)}"><span class="player-avatar">${avatarMarkup(initials, card.imageUrl)}</span><span class="player-info"><span class="player-name">${escapeHtml(card.name)}</span><span class="player-meta"><span>${escapeHtml(card.rarity || 'Carte')}</span><span class="meta-separator">·</span><span>${escapeHtml(tierLabel(card.tier || 'Sorare'))}</span><span class="card-bonus" title="Bonus ${escapeHtml(card.bonusEdition || 'de l’édition')} : ${bonusLabel}">Bonus ${bonusLabel}</span></span>${nextGame}</span></button><span class="position-cell">${escapeHtml(positions.map(shortPosition).join('/ ') || '—')}</span><span class="stars-cell">${starsMarkup}</span><span class="score-cell projection-cell" title="Projection Sorare du joueur">${card.projection == null ? '—' : format(card.projection)}</span><span class="score-cell">${recent}</span><span class="score-cell l10-aa-cell" ${l10AaHidden}>${l10Aa}</span><span class="score-cell secondary-score">${secondary}</span><button type="button" class="add-card${alreadyInTeam ? ' already-in-team' : ''}" title="${alreadyInTeam ? 'Déjà dans l’équipe' : 'Ajouter à l’équipe'}" aria-label="${alreadyInTeam ? 'Déjà dans l’équipe' : `Ajouter ${escapeHtml(card.name)} à l’équipe}`}" ${alreadyInTeam ? 'disabled' : ''}>${alreadyInTeam ? '✓' : '+'}</button>`;
+      row.innerHTML = `<button type="button" class="player-row${state.selectedSlug === card.playerSlug ? ' selected' : ''}" aria-label="Afficher ${escapeHtml(card.name)}"><span class="player-avatar">${avatarMarkup(initials, card.imageUrl)}</span><span class="player-info"><span class="player-name">${escapeHtml(card.name)}</span><span class="player-meta"><span>${escapeHtml(card.rarity || 'Carte')}</span><span class="meta-separator">·</span><span>${escapeHtml(tierLabel(card.tier || 'Sorare'))}</span></span>${nextGame}</span></button><span class="position-cell">${escapeHtml(positions.map(shortPosition).join('/ ') || '—')}</span><span class="stars-cell">${starsMarkup}</span><span class="score-cell projection-cell" title="Projection Sorare du joueur">${card.projection == null ? '—' : format(card.projection)}</span><span class="score-cell">${recent}</span><span class="score-cell l10-aa-cell" ${l10AaHidden}>${l10Aa}</span><span class="score-cell secondary-score">${secondary}</span><button type="button" class="add-card${alreadyInTeam ? ' already-in-team' : ''}" title="${alreadyInTeam ? 'Déjà dans l’équipe' : 'Ajouter à l’équipe'}" aria-label="${alreadyInTeam ? 'Déjà dans l’équipe' : `Ajouter ${escapeHtml(card.name)} à l’équipe}`}" ${alreadyInTeam ? 'disabled' : ''}>${alreadyInTeam ? '✓' : '+'}</button>`;
       if (failed) row.classList.add('summary-failed');
       row.dataset.playerSlug = card.playerSlug || '';
       row.querySelector('.player-row').addEventListener('click', () => selectPlayer(card));
@@ -947,7 +938,6 @@ function compareCards(a, b, sort, state) {
   if (sort === 'rarity-asc') return String(a.rarity || '').localeCompare(String(b.rarity || ''), 'fr') || nameCompare;
   if (sort.startsWith('stars-')) return compareNumber(a.stars, b.stars, sort.endsWith('-asc') ? 1 : -1) || nameCompare;
   if (sort.startsWith('projection-')) return compareNumber(a.projection, b.projection, sort.endsWith('-asc') ? 1 : -1) || nameCompare;
-  if (sort.startsWith('bonus-')) return compareNumber(a.bonusPercent, b.bonusPercent, sort.endsWith('-asc') ? 1 : -1) || nameCompare;
   if (sort.startsWith('match-')) return compareNumber(a.matchDate ? Date.parse(a.matchDate) : null, b.matchDate ? Date.parse(b.matchDate) : null, sort.endsWith('-asc') ? 1 : -1) || nameCompare;
   const getScore = (card, key) => {
     const cacheKey = `${state.sport}:${card.playerSlug}`;
