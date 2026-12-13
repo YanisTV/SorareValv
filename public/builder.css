@@ -105,3 +105,11 @@ body{font-family:var(--body);font-size:16px;letter-spacing:.005em}
 @media(min-width:1400px){.workspace{padding-left:16px;padding-right:16px}.content-grid{grid-template-columns:minmax(0,1.14fr) minmax(470px,.86fr);gap:14px}.gallery-panel{padding-left:18px;padding-right:18px}.card-list{max-height:calc(100vh - 425px);min-height:420px}}
 @media(max-width:950px){.workspace{padding:18px 10px}.content-grid{grid-template-columns:minmax(0,1.05fr) minmax(340px,.95fr);gap:9px}.gallery-panel,.builder-panel{padding:12px 9px}.card-list{max-height:560px}}
 @media(max-width:700px){.workspace{padding:14px 7px}.topbar{padding:0 12px}.page-heading{min-height:0;padding:10px 12px}.page-heading h1{font-size:24px}.page-heading p{font-size:10px}.season-chip{display:none}.content-grid{grid-template-columns:minmax(0,1fr);gap:10px}.gallery-panel{grid-row:1}.builder-panel{grid-row:2}.card-list{max-height:500px;min-height:240px}}
+.slot-gk{top:87%;height:74px}
+.slot-gk .slot-label{bottom:-12px}
+.slot-member{gap:2px;line-height:1.1}
+.slot-avatar{width:30px;height:30px;flex:none}
+.slot-name{font-size:9px;line-height:11px;text-align:center}
+.slot-points{font-size:9px;line-height:11px}
+@media(max-width:950px){.slot-gk{top:87%;height:74px}}
+@media(max-width:700px){.slot-gk{top:86%;width:37%;height:74px}.slot-gk .slot-label{bottom:-12px}.slot-member{gap:2px}.slot-avatar{width:29px;height:29px}.slot-name{font-size:8px;line-height:10px}}
