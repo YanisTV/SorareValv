@@ -460,7 +460,7 @@ function startApp() {
       const l10Aa = state.sport === 'FOOTBALL' && scores?.l10Aa != null ? format(scores.l10Aa) : '—';
       const starsMarkup = renderStars(card.stars, 'player-stars');
       const forecast = buildValvForecast(card, scores, state.sport);
-      const forecastMarkup = forecast ? `<span class="valv-forecast ${forecast.level}" title="${escapeHtml(forecast.explanation)}"><strong>${format(forecast.low)}–${format(forecast.high)}</strong><small>MOYENNE ${format(forecast.center)}</small></span>` : '<span class="valv-forecast unavailable">—</span>';
+      const forecastMarkup = forecast ? `<span class="valv-forecast ${forecast.level}" title="${escapeHtml(forecast.explanation)}"><strong>${format(forecast.low)}–${format(forecast.high)}</strong><small>centre ${format(forecast.center)}</small></span>` : '<span class="valv-forecast unavailable">—</span>';
       const confidenceMarkup = forecast ? `<span class="forecast-grade grade-${forecast.grade.toLowerCase()}" title="${escapeHtml(forecast.explanation)}">${forecast.grade}</span>` : '<span class="forecast-grade unavailable">—</span>';
       const matchSide = card.matchSide === 'HOME' ? '<span class="venue-home" title="Joue à domicile">H</span>' : card.matchSide === 'AWAY' ? '<span class="venue-away" title="Joue à l’extérieur">A</span>' : '—';
       const l10AaHidden = state.sport === 'NBA' ? 'hidden' : '';
@@ -934,11 +934,12 @@ function buildValvForecast(card, scores, sport) {
   const recent = l5 === null ? null : l5 + (decisive || 0);
   const longTerm = l10;
   const sources = [];
-  if (projection !== null) sources.push({ value: projection });
-  if (recent !== null) sources.push({ value: recent });
-  if (longTerm !== null) sources.push({ value: longTerm });
+  if (projection !== null) sources.push({ value: projection, weight: 0.55 });
+  if (recent !== null) sources.push({ value: recent, weight: projection !== null ? 0.30 : 0.65 });
+  if (longTerm !== null) sources.push({ value: longTerm, weight: projection !== null ? 0.15 : 0.35 });
   if (!sources.length) return null;
-  const center = sources.reduce((sum, item) => sum + item.value, 0) / sources.length;
+  const weightTotal = sources.reduce((sum, item) => sum + item.weight, 0);
+  const center = sources.reduce((sum, item) => sum + item.value * item.weight, 0) / weightTotal;
   const spreadInputs = [projection, recent, longTerm].filter(value => value !== null);
   const deviation = spreadInputs.length > 1
     ? spreadInputs.reduce((sum, value) => sum + Math.abs(value - center), 0) / spreadInputs.length
@@ -950,7 +951,7 @@ function buildValvForecast(card, scores, sport) {
     : sources.length >= 2 ? 'medium' : 'low';
   const labels = { high: 'SOLIDE', medium: 'À SUIVRE', low: 'INDICATIVE' };
   const inputs = [projection !== null ? `projection Sorare ${format(projection)}` : null, recent !== null ? `forme L5 ${format(recent)}` : null, longTerm !== null ? `tendance L10${sport === 'FOOTBALL' ? ' AA' : ''} ${format(longTerm)}` : null].filter(Boolean).join(' · ');
-  const explanation = `Moyenne simple des valeurs disponibles : ${inputs}. La fourchette autour de cette moyenne est indicative, pas une garantie de résultat.`;
+  const explanation = `Prévision Valv estimée à partir de ${inputs}. La fourchette n’est pas une garantie de résultat.`;
   const grade = sport === 'FOOTBALL'
     ? center >= 70 ? 'AA' : center >= 55 ? 'A' : center >= 40 ? 'B' : 'C'
     : center >= 40 ? 'AA' : center >= 30 ? 'A' : center >= 20 ? 'B' : 'C';
