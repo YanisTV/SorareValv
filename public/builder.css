@@ -76,3 +76,32 @@ body{font-family:var(--body);font-size:16px;letter-spacing:.005em}
 .venue-away{background:#3a2524;color:#ff9b83}
 @media(max-width:950px){.table-head,.gallery-row{grid-template-columns:minmax(0,1fr) 30px 39px 43px 38px 38px 38px 38px 28px 24px;gap:3px}.player-main .player-avatar{width:36px;height:36px}.grade-cell small{display:none}}
 @media(max-width:700px){.table-head,.gallery-row{grid-template-columns:minmax(0,1fr) 36px 40px 38px 36px 36px 31px 24px;gap:2px;padding-left:3px;padding-right:3px}.gallery-row{min-height:54px}.table-head [data-sort-key="position"],.gallery-row .position-cell,.table-head .table-label,.gallery-row .grade-cell{display:none}.table-head{font-size:7px}.sort-header{font-size:7px}.player-main{gap:2px}.player-main .player-row{gap:5px;min-height:48px}.player-main .player-avatar{width:29px;height:29px}.player-name{font-size:9px}.player-meta{font-size:7px;gap:3px}.player-next-game{font-size:7px}.follow-toggle{width:16px;height:18px;margin-left:1px;font-size:9px}.score-cell{font-size:8px}.player-info{gap:2px}}
+.workspace{width:100%;max-width:none;margin:0;padding:24px 12px 18px}
+.topbar{padding:0 20px}
+.page-heading{min-height:74px;margin:0 0 15px;padding:12px 18px;border:1px solid #443819;border-left:3px solid #ffc629;border-radius:8px;background:linear-gradient(100deg,#262011 0%,#19191a 38%,#17181d 100%);}
+.page-heading .eyebrow{color:#ffcb35}.page-heading h1{font-size:30px;margin:4px 0}.page-heading p{font-size:11px}
+.season-chip{border-color:#59471e;background:#211e16;color:#f2c84b}
+.sport-tabs{margin-bottom:12px;padding:0 8px;border-color:#393027}
+.sport-tab.active:after{height:3px;background:linear-gradient(90deg,#ffbd2e,#ffdd67);box-shadow:0 0 12px #ffc52d55}
+.content-grid{grid-template-columns:minmax(0,1.12fr) minmax(430px,.88fr);gap:12px}
+.gallery-panel,.builder-panel{border-radius:8px;border-color:#36383f;box-shadow:0 8px 26px #0003}
+.gallery-panel{padding:16px 14px 12px;background:linear-gradient(145deg,#191a1e,#15161a 55%,#191a1c)}
+.builder-panel{padding:16px;background:linear-gradient(145deg,#17191c,#131518)}
+.panel-head{margin-bottom:11px}.panel-head .eyebrow,.builder-head .eyebrow{color:#ffc72f}
+.table-head{background:#121317;border-bottom:1px solid #383941;color:#9396a0}
+.gallery-row{background:#191a1d;border-left:2px solid #4f5259;transition:background .15s,border-color .15s}
+.gallery-row:nth-child(4n+1){border-left-color:#41c9ad}.gallery-row:nth-child(4n+2){border-left-color:#b286ff}.gallery-row:nth-child(4n+3){border-left-color:#ffb84d}.gallery-row:nth-child(4n){border-left-color:#4ca6ff}
+.gallery-row:hover{background:#24252a}.gallery-row:has(.player-row.selected){background:#29271e;border-left-color:#ffcf37}
+.player-avatar{box-shadow:0 0 0 2px #ffffff12,0 2px 8px #0008}
+.projection-cell{color:#ffd54f!important}.grade-cell{color:#8de6b0}.grade-cell small{color:#64cfa4}
+.gallery-row>.form-cell{color:#7fe4cf}.gallery-row>.l10-aa-cell{color:#c3a5ff}.gallery-row>.secondary-score{color:#ffb766}
+.venue-home{background:#143c2d;color:#62e6a3;box-shadow:0 0 9px #35d88922}.venue-away{background:#422523;color:#ff907e}
+.stars-cell .star-full{color:#ffd23d;text-shadow:0 0 5px #ffcf3755}
+.filter-toggle:has(input:checked){border-color:#88702a;background:#292516;color:#ffe08b}
+.filter-select:focus,.search-box:focus-within{border-color:#e7ad2a;box-shadow:0 0 0 2px #ffc52d1a}
+.filter-chip.active{background:#302817;border-color:#a47b28;color:#ffda64}
+.builder-summary{border-color:#413821;background:linear-gradient(100deg,#262215,#1c1d21)}
+.builder-summary #team-projection{color:#ffd34c}.pitch{box-shadow:inset 0 0 40px #45df8c0c}
+@media(min-width:1400px){.workspace{padding-left:16px;padding-right:16px}.content-grid{grid-template-columns:minmax(0,1.14fr) minmax(470px,.86fr);gap:14px}.gallery-panel{padding-left:18px;padding-right:18px}.card-list{max-height:calc(100vh - 425px);min-height:420px}}
+@media(max-width:950px){.workspace{padding:18px 10px}.content-grid{grid-template-columns:minmax(0,1.05fr) minmax(340px,.95fr);gap:9px}.gallery-panel,.builder-panel{padding:12px 9px}.card-list{max-height:560px}}
+@media(max-width:700px){.workspace{padding:14px 7px}.topbar{padding:0 12px}.page-heading{min-height:0;padding:10px 12px}.page-heading h1{font-size:24px}.page-heading p{font-size:10px}.season-chip{display:none}.content-grid{grid-template-columns:minmax(0,1fr);gap:10px}.gallery-panel{grid-row:1}.builder-panel{grid-row:2}.card-list{max-height:500px;min-height:240px}}
