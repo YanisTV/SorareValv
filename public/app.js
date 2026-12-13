@@ -459,8 +459,9 @@ function startApp() {
         : scores?.l10 == null ? pending ? '…' : '—' : format(scores.l10);
       const l10Aa = state.sport === 'FOOTBALL' && scores?.l10Aa != null ? format(scores.l10Aa) : '—';
       const starsMarkup = renderStars(card.stars, 'player-stars');
-      const projectionReliability = card.projectionReliability == null ? '' : `<small>${Math.round(Number(card.projectionReliability) / 100)}%</small>`;
-      const projectionGrade = card.projectionGrade ? `<span class="projection-grade grade-${escapeHtml(card.projectionGrade.toLowerCase())}">${escapeHtml(card.projectionGrade)}</span>${projectionReliability}` : '—';
+      const forecast = buildValvForecast(card, scores, state.sport);
+      const forecastMarkup = forecast ? `<span class="valv-forecast ${forecast.level}" title="${escapeHtml(forecast.explanation)}"><strong>${format(forecast.low)}–${format(forecast.high)}</strong><small>centre ${format(forecast.center)}</small></span>` : '<span class="valv-forecast unavailable">—</span>';
+      const confidenceMarkup = forecast ? `<span class="forecast-confidence ${forecast.level}" title="${escapeHtml(forecast.explanation)}"><i></i><i></i><i></i><b>${forecast.label}</b></span>` : '<span class="forecast-confidence unavailable">En attente</span>';
       const matchSide = card.matchSide === 'HOME' ? '<span class="venue-home" title="Joue à domicile">H</span>' : card.matchSide === 'AWAY' ? '<span class="venue-away" title="Joue à l’extérieur">A</span>' : '—';
       const l10AaHidden = state.sport === 'NBA' ? 'hidden' : '';
       const nextGame = card.matchDate
@@ -468,7 +469,7 @@ function startApp() {
         : '<span class="player-next-game no-match">Pas de match annoncé</span>';
       const alreadyInTeam = Object.values(currentTeam().slots).some(member => member?.playerSlug === card.playerSlug);
       const isFollowed = state.followedPlayers.has(followKey(card));
-      row.innerHTML = `<div class="player-main"><button type="button" class="player-row${state.selectedSlug === card.playerSlug ? ' selected' : ''}" aria-label="Afficher la fiche de ${escapeHtml(card.name)}"><span class="player-avatar">${avatarMarkup(initials, card.avatarUrl || card.imageUrl)}</span><span class="player-info"><span class="player-name">${escapeHtml(card.name)}</span><span class="player-meta"><span>${escapeHtml(card.rarity || 'Carte')}</span><span class="meta-separator">·</span><span>${escapeHtml(tierLabel(card.tier || 'Sorare'))}</span></span>${nextGame}</span></button><button type="button" class="follow-toggle${isFollowed ? ' is-followed' : ''}" aria-pressed="${isFollowed}" title="${isFollowed ? 'Retirer des joueurs suivis' : 'Ajouter aux joueurs suivis'}" aria-label="${isFollowed ? 'Ne plus suivre' : 'Suivre'} ${escapeHtml(card.name)}">${isFollowed ? '◆' : '◇'}</button></div><span class="position-cell">${escapeHtml(positions.map(shortPosition).join('/ ') || '—')}</span><span class="stars-cell">${starsMarkup}</span><span class="score-cell projection-cell" title="Projection Sorare du joueur">${card.projection == null ? '—' : format(card.projection)}</span><span class="score-cell grade-cell" title="Grade et fiabilité de la projection Sorare">${projectionGrade}</span><span class="score-cell form-cell">${recent}</span><span class="score-cell form-cell l10-aa-cell" ${l10AaHidden}>${l10Aa}</span><span class="score-cell form-cell secondary-score">${secondary}</span><span class="score-cell venue-cell">${matchSide}</span><button type="button" class="add-card${alreadyInTeam ? ' already-in-team' : ''}" title="${alreadyInTeam ? 'Déjà dans l’équipe' : 'Ajouter à l’équipe'}" aria-label="${alreadyInTeam ? 'Déjà dans l’équipe' : `Ajouter ${escapeHtml(card.name)} à l’équipe}`}" ${alreadyInTeam ? 'disabled' : ''}>${alreadyInTeam ? '✓' : '+'}</button>`;
+      row.innerHTML = `<div class="player-main"><button type="button" class="player-row${state.selectedSlug === card.playerSlug ? ' selected' : ''}" aria-label="Afficher la fiche de ${escapeHtml(card.name)}"><span class="player-avatar">${avatarMarkup(initials, card.avatarUrl || card.imageUrl)}</span><span class="player-info"><span class="player-name">${escapeHtml(card.name)}</span><span class="player-meta"><span>${escapeHtml(card.rarity || 'Carte')}</span><span class="meta-separator">·</span><span>${escapeHtml(tierLabel(card.tier || 'Sorare'))}</span></span>${nextGame}</span></button><button type="button" class="follow-toggle${isFollowed ? ' is-followed' : ''}" aria-pressed="${isFollowed}" title="${isFollowed ? 'Retirer des joueurs suivis' : 'Ajouter aux joueurs suivis'}" aria-label="${isFollowed ? 'Ne plus suivre' : 'Suivre'} ${escapeHtml(card.name)}">${isFollowed ? '◆' : '◇'}</button></div><span class="position-cell">${escapeHtml(positions.map(shortPosition).join('/ ') || '—')}</span><span class="stars-cell">${starsMarkup}</span><span class="score-cell projection-cell">${forecastMarkup}</span><span class="score-cell grade-cell">${confidenceMarkup}</span><span class="score-cell form-cell">${recent}</span><span class="score-cell form-cell l10-aa-cell" ${l10AaHidden}>${l10Aa}</span><span class="score-cell form-cell secondary-score">${secondary}</span><span class="score-cell venue-cell">${matchSide}</span><button type="button" class="add-card${alreadyInTeam ? ' already-in-team' : ''}" title="${alreadyInTeam ? 'Déjà dans l’équipe' : 'Ajouter à l’équipe'}" aria-label="${alreadyInTeam ? 'Déjà dans l’équipe' : `Ajouter ${escapeHtml(card.name)} à l’équipe}`}" ${alreadyInTeam ? 'disabled' : ''}>${alreadyInTeam ? '✓' : '+'}</button>`;
       if (failed) row.classList.add('summary-failed');
       row.dataset.playerSlug = card.playerSlug || '';
       row.querySelector('.player-row').addEventListener('click', () => selectPlayer(card));
@@ -925,6 +926,35 @@ function renderStars(value, className = 'player-stars') {
   return `<span class="${className}" title="${format(score)} étoiles">${glyphs}</span>`;
 }
 
+function buildValvForecast(card, scores, sport) {
+  const projection = numberOrNull(card.projection);
+  const l5 = numberOrNull(scores?.l5);
+  const l10 = numberOrNull(sport === 'FOOTBALL' ? scores?.l10Aa : scores?.l10);
+  const decisive = sport === 'FOOTBALL' ? numberOrNull(scores?.dsL5) : 0;
+  const recent = l5 === null ? null : l5 + (decisive || 0);
+  const longTerm = l10;
+  const sources = [];
+  if (projection !== null) sources.push({ value: projection, weight: 0.55 });
+  if (recent !== null) sources.push({ value: recent, weight: projection !== null ? 0.30 : 0.65 });
+  if (longTerm !== null) sources.push({ value: longTerm, weight: projection !== null ? 0.15 : 0.35 });
+  if (!sources.length) return null;
+  const weightTotal = sources.reduce((sum, item) => sum + item.weight, 0);
+  const center = sources.reduce((sum, item) => sum + item.value * item.weight, 0) / weightTotal;
+  const spreadInputs = [projection, recent, longTerm].filter(value => value !== null);
+  const deviation = spreadInputs.length > 1
+    ? spreadInputs.reduce((sum, value) => sum + Math.abs(value - center), 0) / spreadInputs.length
+    : Math.abs(center) * 0.1;
+  const margin = Math.max(sport === 'FOOTBALL' ? 6 : 8, deviation * 1.15);
+  const reliability = numberOrNull(card.projectionReliability);
+  const level = sources.length >= 3 && reliability !== null && reliability >= 8000 && deviation <= Math.max(8, Math.abs(center) * 0.12)
+    ? 'high'
+    : sources.length >= 2 ? 'medium' : 'low';
+  const labels = { high: 'SOLIDE', medium: 'À SUIVRE', low: 'INDICATIVE' };
+  const inputs = [projection !== null ? `projection Sorare ${format(projection)}` : null, recent !== null ? `forme L5 ${format(recent)}` : null, longTerm !== null ? `tendance L10${sport === 'FOOTBALL' ? ' AA' : ''} ${format(longTerm)}` : null].filter(Boolean).join(' · ');
+  const explanation = `Prévision Valv estimée à partir de ${inputs}. La fourchette n’est pas une garantie de résultat.`;
+  return { center, low: center - margin, high: center + margin, level, label: labels[level], explanation };
+}
+
 function numberOrNull(value) {
   if (value == null || String(value).trim() === '') return null;
   const number = Number(value);
@@ -961,7 +991,14 @@ function compareCards(a, b, sort, state) {
   }
   if (sort === 'rarity-asc') return String(a.rarity || '').localeCompare(String(b.rarity || ''), 'fr') || nameCompare;
   if (sort.startsWith('stars-')) return compareNumber(a.stars, b.stars, sort.endsWith('-asc') ? 1 : -1) || nameCompare;
-  if (sort.startsWith('projection-')) return compareNumber(a.projection, b.projection, sort.endsWith('-asc') ? 1 : -1) || nameCompare;
+  if (sort.startsWith('projection-')) {
+    const forecast = card => {
+      const key = card.playerSlug ? `${state.sport}:${card.playerSlug}` : '';
+      const scores = (key && state.scoreCache.get(key)) || (key && state.summaryCache.get(key)) || card.summary;
+      return buildValvForecast(card, scores, state.sport)?.center ?? null;
+    };
+    return compareNumber(forecast(a), forecast(b), sort.endsWith('-asc') ? 1 : -1) || nameCompare;
+  }
   if (sort.startsWith('match-')) return compareNumber(a.matchDate ? Date.parse(a.matchDate) : null, b.matchDate ? Date.parse(b.matchDate) : null, sort.endsWith('-asc') ? 1 : -1) || nameCompare;
   const getScore = (card, key) => {
     const cacheKey = `${state.sport}:${card.playerSlug}`;

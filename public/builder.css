@@ -133,3 +133,19 @@ body{font-family:var(--body);font-size:16px;letter-spacing:.005em}
 .nba-slot .slot-member{position:absolute}
 @media(max-width:1100px){.content-grid{grid-template-columns:minmax(0,1fr)}.gallery-panel{grid-row:1}.builder-panel{grid-row:2}.builder-panel{padding:18px}.pitch{height:min(76vh,760px);min-height:620px}}
 @media(max-width:700px){.pitch,.basketball-pitch{height:760px;min-height:760px}.player-slot{width:28%;aspect-ratio:.69}.slot-fwd{left:12%;top:5%}.slot-extra{right:12%;top:5%}.slot-def{left:3%;top:54%}.slot-mid{right:3%;top:54%}.slot-gk{left:50%;top:54%;width:28%;height:auto;transform:translateX(-50%)}.basketball-slots{inset:28px 12px;gap:10px}.nba-slot{min-height:0}}
+.table-head,.gallery-row{grid-template-columns:minmax(0,1fr) 34px 48px 86px 68px 43px 43px 43px 32px 26px}
+.prediction-heading{background:linear-gradient(90deg,#ffcc48,#66edc4,#b194ff);background-clip:text;-webkit-background-clip:text;color:transparent!important;text-shadow:0 0 16px #f4c65233}
+.valv-forecast{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-width:76px;padding:4px 5px;border:1px solid #5b5129;border-radius:8px;background:linear-gradient(120deg,#302619,#1d2822,#252038);background-size:200% 100%;box-shadow:0 0 13px #f4c65222;animation:forecastShimmer 4s ease-in-out infinite}
+.valv-forecast strong{font:700 12px var(--mono);letter-spacing:-.04em;color:#ffe27b;text-shadow:0 0 9px #ffc64266;white-space:nowrap}
+.valv-forecast small{font:7px var(--mono);letter-spacing:.04em;color:#b9bbc4;white-space:nowrap}
+.valv-forecast.high{border-color:#42bd90;box-shadow:0 0 14px #37e0a333}.valv-forecast.high strong{color:#7ff3bf;text-shadow:0 0 10px #43eda766}
+.valv-forecast.medium{border-color:#b38a36}.valv-forecast.low{border-color:#7862bd}.valv-forecast.unavailable{min-width:0;border:0;background:transparent;box-shadow:none;color:#737680;animation:none}
+@keyframes forecastShimmer{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+.forecast-confidence{display:flex;flex-direction:column;align-items:center;gap:3px;white-space:nowrap}
+.forecast-confidence i{display:inline-block;width:5px;height:5px;margin:0 2px;border-radius:50%;background:#464750}
+.forecast-confidence i:nth-child(1){background:#72efbd;box-shadow:0 0 8px #48d79c}.forecast-confidence.medium i:nth-child(2){background:#ffd264;box-shadow:0 0 7px #f4b73e}
+.forecast-confidence.low i:nth-child(2),.forecast-confidence.low i:nth-child(3){background:#9e82ed;box-shadow:0 0 7px #8e73e6}
+.forecast-confidence b{font:700 7px var(--mono);letter-spacing:.06em;color:#76e9b9}.forecast-confidence.medium b{color:#ffd264}.forecast-confidence.low b{color:#ae98ff}.forecast-confidence.unavailable{font:7px var(--mono);color:#72747d}
+@media(max-width:950px){.table-head,.gallery-row{grid-template-columns:minmax(0,1fr) 30px 39px 74px 58px 38px 38px 38px 28px 24px}.valv-forecast{min-width:68px}.valv-forecast strong{font-size:10px}}
+@media(max-width:700px){.table-head,.gallery-row{grid-template-columns:minmax(0,1fr) 36px 40px 63px 36px 36px 31px 24px}.valv-forecast{min-width:58px;padding:3px 2px}.valv-forecast strong{font-size:8px}.valv-forecast small{font-size:6px}.forecast-confidence{display:none}}
+@media(prefers-reduced-motion:reduce){.valv-forecast{animation:none}}
