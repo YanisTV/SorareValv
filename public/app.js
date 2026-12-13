@@ -859,9 +859,9 @@ function startApp() {
 
   function renderSlotMember(member) {
     const mvp = state.sport === 'NBA' && member.slug === currentTeam().mvp;
-    const metric = member.scores ? format(prediction(member)) : '—';
     const initials = member.name.split(/\s+/).slice(0,2).map(part=>part[0]||'').join('').toUpperCase();
-    return `<span class="slot-member"><span class="slot-avatar">${avatarMarkup(initials, member.imageUrl)}</span><span class="slot-name">${escapeHtml(member.name)}</span><span class="slot-points">${metric}</span><span class="slot-actions">${state.sport === 'NBA' ? `<span class="slot-action star-action${mvp ? ' is-mvp' : ''}" data-action="mvp" title="${mvp ? 'MVP sélectionné' : 'Choisir comme MVP'}">★</span>` : ''}<span class="slot-action remove-action" data-action="remove" title="Retirer">×</span></span></span>`;
+    const cardArt = member.imageUrl ? `<img src="${escapeHtml(member.imageUrl)}" alt="${escapeHtml(member.name)}" loading="lazy" referrerpolicy="no-referrer">` : avatarMarkup(initials, member.avatarUrl);
+    return `<span class="slot-member"><span class="slot-card-art">${cardArt}</span><span class="slot-actions">${state.sport === 'NBA' ? `<span class="slot-action star-action${mvp ? ' is-mvp' : ''}" data-action="mvp" title="${mvp ? 'MVP sélectionné' : 'Choisir comme MVP'}">★</span>` : ''}<span class="slot-action remove-action" data-action="remove" title="Retirer">×</span></span></span>`;
   }
 
   function prediction(member) {
