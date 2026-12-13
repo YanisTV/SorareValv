@@ -461,7 +461,7 @@ function startApp() {
       const starsMarkup = renderStars(card.stars, 'player-stars');
       const forecast = buildValvForecast(card, scores, state.sport);
       const forecastMarkup = forecast ? `<span class="valv-forecast ${forecast.level}" title="${escapeHtml(forecast.explanation)}"><strong>${format(forecast.low)}–${format(forecast.high)}</strong><small>centre ${format(forecast.center)}</small></span>` : '<span class="valv-forecast unavailable">—</span>';
-      const confidenceMarkup = forecast ? `<span class="forecast-confidence ${forecast.level}" title="${escapeHtml(forecast.explanation)}"><i></i><i></i><i></i><b>${forecast.label}</b></span>` : '<span class="forecast-confidence unavailable">En attente</span>';
+      const confidenceMarkup = forecast ? `<span class="forecast-grade grade-${forecast.grade.toLowerCase()}" title="${escapeHtml(forecast.explanation)}">${forecast.grade}</span>` : '<span class="forecast-grade unavailable">—</span>';
       const matchSide = card.matchSide === 'HOME' ? '<span class="venue-home" title="Joue à domicile">H</span>' : card.matchSide === 'AWAY' ? '<span class="venue-away" title="Joue à l’extérieur">A</span>' : '—';
       const l10AaHidden = state.sport === 'NBA' ? 'hidden' : '';
       const nextGame = card.matchDate
@@ -952,7 +952,10 @@ function buildValvForecast(card, scores, sport) {
   const labels = { high: 'SOLIDE', medium: 'À SUIVRE', low: 'INDICATIVE' };
   const inputs = [projection !== null ? `projection Sorare ${format(projection)}` : null, recent !== null ? `forme L5 ${format(recent)}` : null, longTerm !== null ? `tendance L10${sport === 'FOOTBALL' ? ' AA' : ''} ${format(longTerm)}` : null].filter(Boolean).join(' · ');
   const explanation = `Prévision Valv estimée à partir de ${inputs}. La fourchette n’est pas une garantie de résultat.`;
-  return { center, low: center - margin, high: center + margin, level, label: labels[level], explanation };
+  const grade = sport === 'FOOTBALL'
+    ? center >= 70 ? 'AA' : center >= 55 ? 'A' : center >= 40 ? 'B' : 'C'
+    : center >= 40 ? 'AA' : center >= 30 ? 'A' : center >= 20 ? 'B' : 'C';
+  return { center, low: center - margin, high: center + margin, level, label: labels[level], grade, explanation: `${explanation} Note ${grade} selon le seuil ${sport === 'FOOTBALL' ? 'football' : 'basket'} appliqué au score central.` };
 }
 
 function numberOrNull(value) {
