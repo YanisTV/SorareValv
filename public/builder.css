@@ -58,3 +58,21 @@ body{font-family:var(--body);font-size:16px;letter-spacing:.005em}
 .follow-toggle{display:inline-grid;place-items:center;width:20px;height:20px;margin:-3px 0 -3px 3px;padding:0;border:1px solid #45464e;border-radius:6px;background:#202127;color:#999ba4;font-size:12px;line-height:1;cursor:pointer;transition:all .15s}
 .follow-toggle:hover{border-color:#a5ba55;color:#d7ee83;background:#282c20}
 .follow-toggle.is-followed{border-color:#778b37;background:#30371e;color:#d7ee83}
+.table-head,.gallery-row{grid-template-columns:minmax(0,1fr) 34px 48px 50px 42px 43px 43px 43px 32px 26px;gap:4px}
+.table-head{padding-left:5px;padding-right:5px}
+.gallery-row{min-height:68px;padding:4px 5px}
+.player-main .player-row{gap:9px;padding:2px 0;min-height:58px}
+.player-main .player-avatar{width:42px;height:42px;border-radius:50%;border:1px solid #44454c}
+.player-info{gap:3px}
+.player-name{font-size:12px}
+.player-meta{font-size:8px;gap:5px}
+.player-next-game{font-size:8px}
+.grade-cell{display:flex;align-items:center;justify-content:center;gap:3px}
+.projection-grade{display:inline-grid;place-items:center;min-width:21px;height:20px;padding:0 4px;border:1px solid #5b6141;border-radius:6px;background:#282c20;color:#d7ee83;font:700 10px var(--mono)}
+.projection-grade.grade-a,.projection-grade.grade-b{border-color:#385f44;background:#193323;color:#8ce5a4}
+.projection-grade.grade-d,.projection-grade.grade-e,.projection-grade.grade-f{border-color:#684239;background:#35221f;color:#ff9b83}
+.grade-cell small{color:#9698a0;font:8px var(--mono)}
+.venue-home,.venue-away{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:5px;background:#183c2a;color:#8de2a2;font:700 9px var(--mono)}
+.venue-away{background:#3a2524;color:#ff9b83}
+@media(max-width:950px){.table-head,.gallery-row{grid-template-columns:minmax(0,1fr) 30px 39px 43px 38px 38px 38px 38px 28px 24px;gap:3px}.player-main .player-avatar{width:36px;height:36px}.grade-cell small{display:none}}
+@media(max-width:700px){.table-head,.gallery-row{grid-template-columns:minmax(0,1fr) 36px 40px 38px 36px 36px 31px 24px;gap:2px;padding-left:3px;padding-right:3px}.gallery-row{min-height:54px}.table-head [data-sort-key="position"],.gallery-row .position-cell,.table-head .table-label,.gallery-row .grade-cell{display:none}.table-head{font-size:7px}.sort-header{font-size:7px}.player-main{gap:2px}.player-main .player-row{gap:5px;min-height:48px}.player-main .player-avatar{width:29px;height:29px}.player-name{font-size:9px}.player-meta{font-size:7px;gap:3px}.player-next-game{font-size:7px}.follow-toggle{width:16px;height:18px;margin-left:1px;font-size:9px}.score-cell{font-size:8px}.player-info{gap:2px}}
