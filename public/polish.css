@@ -722,7 +722,7 @@ html { scroll-behavior: smooth; }
   .app-shell, .workspace, .content-grid { max-width: 100vw; overflow-x: clip; }
 }
 @media (max-width: 700px) {
-  .ld { display: flex !important; flex-direction: column; justify-content: flex-start; gap: 0 !important; padding: 26px 22px 70px !important; }
+  .ld:not([hidden]) { display: flex !important; flex-direction: column; justify-content: flex-start; gap: 0 !important; padding: 26px 22px 70px !important; }
   .ld .ld-art { position: relative !important; order: -1; right: auto !important; top: auto !important; width: 100% !important; height: 270px !important; min-height: 0 !important; opacity: 1 !important; margin: 0 0 8px; }
   .ld .ld-art > * { scale: .62; }
   .ld .ld-logo { margin-bottom: 22px !important; }
@@ -732,4 +732,9 @@ html { scroll-behavior: smooth; }
 @media (max-width: 700px) {
   .ld .ld-art { height: 310px !important; }
   .card-list { max-height: 72vh !important; overflow-y: auto !important; overscroll-behavior: contain; padding-right: 2px; }
+}
+/* V1.1.1 : les cartes ne doivent jamais rétrécir dans la liste qui défile */
+.card-list > .gallery-row { flex-shrink: 0; }
+@media (max-width: 700px) {
+  .gallery-panel .gallery-row { min-height: auto !important; flex-shrink: 0 !important; overflow: hidden; }
 }

@@ -331,6 +331,7 @@ function startApp() {
       updateLoading(100, 'Cartes et données des joueurs chargées.', `${state.cards.length.toLocaleString('fr-FR')} cartes · scores L5 prêts`);
       loadingView.hidden = true;
       appView.hidden = false;
+      window.scrollTo(0, 0);
     } catch (error) {
       if (requestId !== state.requestId) return;
       updateLoading(Math.min(95, Number(document.querySelector('#loading-percent').textContent.replace('%', '')) || 0),
