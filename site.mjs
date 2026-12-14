@@ -16,12 +16,13 @@ let accessToken = null;
 const scoreCache = new Map();
 const summaryCache = new Map();
 const scheduleCache = new Map();
+const recentCache = new Map();
 
 const SCORE_QUERY = `query RecentPlayerScores($slug:String!,$first:Int!,$after:String){anyPlayer(slug:$slug){__typename slug displayName scores:allPlayerGameScores(first:$first,after:$after){edges{cursor node{__typename score scoreStatus anyGame{id date homeTeam{name} awayTeam{name}} ... on PlayerGameScore{allAroundScore decisiveScore{totalScore}} ... on BasketballPlayerGameScore{detailedScore{stat totalScore}}}} pageInfo{endCursor hasNextPage}}}}`;
 const SUMMARY_QUERY = `query PlayerSummary($slug:String!){anyPlayer(slug:$slug){aaL5:averageScore(type:LAST_FIVE_AVERAGE_ALL_AROUND_SCORE) aaL10:averageScore(type:LAST_TEN_PLAYED_AVERAGE_ALL_AROUND_SCORE) dsL5:averageScore(type:LAST_FIVE_AVERAGE_DECISIVE_SCORE) nbaL5:averageScore(type:LAST_FIVE_SO5_AVERAGE_SCORE) l10:averageScore(type:LAST_TEN_PLAYED_SO5_AVERAGE_SCORE)}}`;
 const SCHEDULE_QUERY = `query PlayerSchedule($slug:String!,$first:Int!){anyPlayer(slug:$slug){anyFutureGames(first:$first){nodes{id date statusTyped homeTeam{name} awayTeam{name} competition{name} so5Fixture{slug gameWeek shortDisplayName} playerGameScore(playerSlug:$slug){projectedScore}}}}}`;
-const FOOTBALL_GALLERY_QUERY = `query MyCards($sport:Sport!,$first:Int!,$after:String){currentUser{cards(first:$first,sport:$sport,after:$after){totalCount nodes{slug displayRarity gameplayTier gameplayTierStars anyPositions pictureUrl(derivative:"tinified") anyPlayer{slug displayName avatarPictureUrl activeClub{slug} aaL5:averageScore(type:LAST_FIVE_AVERAGE_ALL_AROUND_SCORE) aaL10:averageScore(type:LAST_TEN_PLAYED_AVERAGE_ALL_AROUND_SCORE) dsL5:averageScore(type:LAST_FIVE_AVERAGE_DECISIVE_SCORE) nextClassicFixtureProjectedScore nextClassicFixtureProjectedGrade{grade reliabilityBasisPoints} nextDailyFixtureProjectedScore nextDailyFixtureProjectedGrade{grade reliabilityBasisPoints} nextGame{date homeTeam{name slug} awayTeam{name slug}}}} pageInfo{endCursor hasNextPage}}}}`;
-const NBA_GALLERY_QUERY = `query MyCards($sport:Sport!,$first:Int!,$after:String){currentUser{cards(first:$first,sport:$sport,after:$after){totalCount nodes{slug displayRarity gameplayTier gameplayTierStars anyPositions pictureUrl(derivative:"tinified") anyPlayer{slug displayName avatarPictureUrl activeClub{slug} nbaL5:averageScore(type:LAST_FIVE_SO5_AVERAGE_SCORE) l10:averageScore(type:LAST_TEN_PLAYED_SO5_AVERAGE_SCORE) nextClassicFixtureProjectedScore nextClassicFixtureProjectedGrade{grade reliabilityBasisPoints} nextDailyFixtureProjectedScore nextDailyFixtureProjectedGrade{grade reliabilityBasisPoints} nextGame{date homeTeam{name slug} awayTeam{name slug}}}} pageInfo{endCursor hasNextPage}}}}`;
+const FOOTBALL_GALLERY_QUERY = `query MyCards($sport:Sport!,$first:Int!,$after:String){currentUser{cards(first:$first,sport:$sport,after:$after){totalCount nodes{slug displayRarity cardEditionName gameplayTier gameplayTierStars anyPositions pictureUrl(derivative:"tinified") anyPlayer{slug displayName avatarPictureUrl activeClub{slug} aaL5:averageScore(type:LAST_FIVE_AVERAGE_ALL_AROUND_SCORE) aaL10:averageScore(type:LAST_TEN_PLAYED_AVERAGE_ALL_AROUND_SCORE) dsL5:averageScore(type:LAST_FIVE_AVERAGE_DECISIVE_SCORE) nextClassicFixtureProjectedScore nextClassicFixtureProjectedGrade{grade reliabilityBasisPoints} nextDailyFixtureProjectedScore nextDailyFixtureProjectedGrade{grade reliabilityBasisPoints} nextGame{date homeTeam{name slug pictureUrl ... on Club{domesticLeagueRanking}} awayTeam{name slug pictureUrl ... on Club{domesticLeagueRanking}} ... on Game{homeStats{... on FootballTeamGameStats{winOddsBasisPoints drawOddsBasisPoints loseOddsBasisPoints cleanSheetOdds threeGoalsOdds}} awayStats{... on FootballTeamGameStats{winOddsBasisPoints drawOddsBasisPoints loseOddsBasisPoints cleanSheetOdds threeGoalsOdds}}}}}} pageInfo{endCursor hasNextPage}}}}`;
+const NBA_GALLERY_QUERY = `query MyCards($sport:Sport!,$first:Int!,$after:String){currentUser{cards(first:$first,sport:$sport,after:$after){totalCount nodes{slug displayRarity cardEditionName gameplayTier gameplayTierStars anyPositions pictureUrl(derivative:"tinified") anyPlayer{slug displayName avatarPictureUrl activeClub{slug} nbaL5:averageScore(type:LAST_FIVE_SO5_AVERAGE_SCORE) l10:averageScore(type:LAST_TEN_PLAYED_SO5_AVERAGE_SCORE) nextClassicFixtureProjectedScore nextClassicFixtureProjectedGrade{grade reliabilityBasisPoints} nextDailyFixtureProjectedScore nextDailyFixtureProjectedGrade{grade reliabilityBasisPoints} nextGame{date homeTeam{name slug pictureUrl} awayTeam{name slug pictureUrl}}}} pageInfo{endCursor hasNextPage}}}}`;
 
 function sendJson(res, status, value) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
@@ -139,6 +140,46 @@ async function readScores(player, sport) {
   };
 }
 
+// Next game as shown in the MATCH cell: logos, league rank, and win / draw / win odds (home view).
+function matchDetails(game) {
+  if (!game) return null;
+  const pct = value => value == null || !Number.isFinite(Number(value)) ? null : Math.round(Number(value) / 100);
+  // Sorare gives decimal betting odds for these two (4.5 -> 22 %).
+  const fromDecimal = value => value == null || !(Number(value) > 0) ? null : Math.round(100 / Number(value));
+  const team = (club, stats) => club ? {
+    name: club.name || null,
+    slug: club.slug || null,
+    logo: club.pictureUrl || null,
+    rank: club.domesticLeagueRanking ?? null,
+    cleanSheet: fromDecimal(stats?.cleanSheetOdds),
+    threeGoals: fromDecimal(stats?.threeGoalsOdds)
+  } : null;
+  const home = game.homeStats;
+  return {
+    date: game.date || null,
+    home: team(game.homeTeam, game.homeStats),
+    away: team(game.awayTeam, game.awayStats),
+    homeWin: pct(home?.winOddsBasisPoints),
+    draw: pct(home?.drawOddsBasisPoints),
+    awayWin: pct(home?.loseOddsBasisPoints ?? game.awayStats?.winOddsBasisPoints)
+  };
+}
+
+// Gallery page size: Sorare caps query "complexity", so a page is halved (down to 10) when it is too heavy.
+const galleryPageSize = { FOOTBALL: 50, NBA: 50 };
+
+async function galleryPage(sport, after) {
+  const query = sport === 'FOOTBALL' ? FOOTBALL_GALLERY_QUERY : NBA_GALLERY_QUERY;
+  while (true) {
+    try { return await graphql(query, { sport, first: galleryPageSize[sport], after }); }
+    catch (error) {
+      if (!/complexity/i.test(error.message) || galleryPageSize[sport] <= 10) throw error;
+      galleryPageSize[sport] = Math.max(10, Math.floor(galleryPageSize[sport] / 2));
+      console.warn(`Requête Sorare trop lourde : pages de ${galleryPageSize[sport]} cartes.`);
+    }
+  }
+}
+
 async function handleApi(req, res, url) {
   if (!accessToken) return sendJson(res, 401, { error: 'not_connected' });
   if (url.pathname === '/api/session') return sendJson(res, 200, { connected: true });
@@ -148,7 +189,7 @@ async function handleApi(req, res, url) {
     if (!['FOOTBALL', 'NBA'].includes(sport)) return sendJson(res, 400, { error: 'sport_invalid' });
     const after = url.searchParams.get('after') || null;
     try {
-      const data = await graphql(sport === 'FOOTBALL' ? FOOTBALL_GALLERY_QUERY : NBA_GALLERY_QUERY, { sport, first: 50, after });
+      const data = await galleryPage(sport, after);
       const connection = data.currentUser?.cards;
       if (!connection) throw new Error('gallery_unavailable');
       return sendJson(res, 200, {
@@ -159,6 +200,7 @@ async function handleApi(req, res, url) {
             rarity: card.displayRarity,
             tier: card.gameplayTier,
             stars: card.gameplayTierStars,
+            edition: card.cardEditionName || null,
             projection: card.anyPlayer?.nextClassicFixtureProjectedScore ?? card.anyPlayer?.nextDailyFixtureProjectedScore ?? null,
             projectionGrade: card.anyPlayer?.nextClassicFixtureProjectedGrade?.grade ?? card.anyPlayer?.nextDailyFixtureProjectedGrade?.grade ?? null,
             projectionReliability: card.anyPlayer?.nextClassicFixtureProjectedGrade?.reliabilityBasisPoints ?? card.anyPlayer?.nextDailyFixtureProjectedGrade?.reliabilityBasisPoints ?? null,
@@ -169,6 +211,7 @@ async function handleApi(req, res, url) {
             matchDate: card.anyPlayer?.nextGame?.date || null,
             matchHomeTeam: card.anyPlayer?.nextGame?.homeTeam?.name || null,
             matchAwayTeam: card.anyPlayer?.nextGame?.awayTeam?.name || null,
+            match: matchDetails(card.anyPlayer?.nextGame),
             imageUrl: card.pictureUrl,
             positions: card.anyPositions || [],
             playerSlug: card.anyPlayer?.slug || null,
@@ -188,6 +231,45 @@ async function handleApi(req, res, url) {
       console.error(`Sorare gallery page failed (${sport}):`, error.message);
       return sendJson(res, 502, { error: 'gallery_unavailable', detail: error.message });
     }
+  }
+
+  // Last 5 finished appearances (full score, plus AA and DS in football) for the L5 mini chart.
+  if (url.pathname === '/api/recent') {
+    const slug = url.searchParams.get('slug') || '';
+    const sport = url.searchParams.get('sport') || '';
+    if (!/^[a-z0-9-]{1,160}$/i.test(slug) || !['FOOTBALL', 'NBA'].includes(sport)) {
+      return sendJson(res, 400, { error: 'player_invalid' });
+    }
+    const cacheKey = `${sport}:${slug}`;
+    if (!recentCache.has(cacheKey)) {
+      recentCache.set(cacheKey, (async () => {
+        // Pages of 5 keep the query under Sorare's complexity cap; a 2nd page covers non-final scores.
+        const nodes = [];
+        let after;
+        for (let call = 0; call < 2 && nodes.filter(row => row.scoreStatus === 'FINAL').length < 5; call++) {
+          const data = await graphql(SCORE_QUERY, { slug, first: 5, after });
+          const scores = data.anyPlayer?.scores;
+          nodes.push(...(scores?.edges || []).map(edge => edge.node));
+          if (!scores?.pageInfo?.hasNextPage) break;
+          after = scores.pageInfo.endCursor;
+        }
+        return nodes;
+      })().then(nodes => {
+        const rows = nodes.filter(row => row.scoreStatus === 'FINAL').slice(0, 5);
+        return rows.map(row => ({
+          date: row.anyGame?.date || null,
+          score: Number(row.score) || 0,
+          aa: sport === 'FOOTBALL' ? row.allAroundScore ?? null : null,
+          ds: sport === 'FOOTBALL' ? row.decisiveScore?.totalScore ?? null : null
+        }));
+      }).catch(() => null));
+    }
+    const games = await recentCache.get(cacheKey);
+    if (!games) {
+      recentCache.delete(cacheKey);
+      return sendJson(res, 502, { error: 'recent_unavailable' });
+    }
+    return sendJson(res, 200, { games });
   }
 
   if (url.pathname === '/api/summary') {
@@ -266,6 +348,7 @@ async function handleApi(req, res, url) {
     scoreCache.clear();
     summaryCache.clear();
     scheduleCache.clear();
+    recentCache.clear();
     return sendJson(res, 200, { connected: false });
   }
   return sendJson(res, 404, { error: 'not_found' });
@@ -319,6 +402,7 @@ const server = createServer(async (req, res) => {
     '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
     '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
     '/builder.css': ['builder.css', 'text/css; charset=utf-8'],
+    '/polish.css': ['polish.css', 'text/css; charset=utf-8'],
     '/SorareValv-logo.png': ['SorareValv-logo.png', 'image/png']
   };
   if (staticFiles[url.pathname]) {

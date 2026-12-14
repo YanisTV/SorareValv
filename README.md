@@ -1,6 +1,17 @@
-# SorareValv — premier site local
+# SorareValv — V1.0
 
-Le site affiche ta galerie Sorare, permet de rechercher les cartes déjà chargées et ouvre une fiche avec les derniers scores du joueur sélectionné. Il fonctionne en lecture seule sur ton ordinateur.
+Outil de scouting Sorare (Football et NBA) qui tourne en local, en **lecture seule**. Conçu par **Skize**.
+
+## Nouveautés de la V1
+
+- **Page d’accueil** animée : logo SorareValv, cartes bonus interactives (survol, clic ou glisser pour les faire tourner), zone « Les nouveautés à venir ».
+- **Écran de chargement** avec étapes, anneau de progression et cartes en orbite.
+- **Galerie** : rareté, édition de la carte (Shiny, Holo, Four Suits, Légendaire…) et badge de bonus (+5 %, +10 %, +15 %, +30 %).
+- **Score prévu** sous forme de fourchette avec un niveau de confiance (Fiable / Moyen / Incertain). C’est une estimation, pas une garantie.
+- **Colonne MATCH** : logos des équipes, cotes 1 / N / 2, classement, cotes clean sheet et 3 buts.
+- **L5** : barres des 5 derniers scores (AA + DS) et total L5.
+- **Composition football** façon Sorare Buddy : note, L5, bonus, prédiction par carte, **capitaine +50 %**, et détail du score prédit (Base × (1 + bonus carte + capitaine)).
+- **NBA** : plafond de **16 étoiles**, avec un filtre qui masque les cartes trop chères pour le budget restant.
 
 ## Lancer le site
 
@@ -15,24 +26,20 @@ $secret = Read-Host 'Client Secret Sorare' -AsSecureString
 $env:SORARE_CLIENT_SECRET = [System.Net.NetworkCredential]::new('', $secret).Password
 Remove-Variable secret
 $env:SORARE_REDIRECT_URI = 'http://localhost:3210/callback'
-& 'C:\Users\Skize\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe' .\site.mjs
+node .\site.mjs
 ```
 
 Garde cette fenêtre PowerShell ouverte. Dans ton navigateur, ouvre [http://localhost:3210](http://localhost:3210), clique sur **Se connecter avec Sorare**, puis autorise la connexion.
 
-La galerie se charge par pages de 50 cartes. **Charger la suite** ajoute la page suivante; la recherche porte sur les cartes déjà chargées. Les moyennes des lignes visibles se chargent automatiquement, deux joueurs à la fois, pour éviter de demander tout l’historique des 1 500 cartes. Sélectionne une carte pour ouvrir sa fiche complète, ou clique sur **+** pour l’ajouter à l’équipe. Tu peux aussi glisser une carte sur un emplacement du terrain.
+La galerie se charge par pages (50 cartes, réduites automatiquement si Sorare refuse une requête trop lourde). Sélectionne une carte pour ouvrir sa fiche, clique sur **+** ou glisse-la sur le terrain pour l’ajouter à l’équipe. Le losange ajoute un joueur aux **Suivis**. La composition et les suivis restent dans le navigateur et ne sont jamais envoyés à Sorare.
 
-Clique sur le losange à côté d’un joueur pour l’ajouter à **Suivis**. Le filtre **Suivis** affiche uniquement cette sélection; elle reste enregistrée dans le navigateur et est séparée entre football et basketball.
+Pour arrêter le site, fais `Ctrl+C` dans la fenêtre PowerShell. Le jeton OAuth reste en mémoire pendant que le site tourne; il n'est ni affiché, ni écrit sur le disque, ni envoyé au navigateur. Fermer le serveur efface ce jeton. Le site ne fait aucune action d'achat, de vente ou de composition.
 
-La galerie présente le portrait du joueur, sa position, ses étoiles, la projection Sorare avec son grade et sa fiabilité, ses moyennes L5/L10 et son prochain match avec l’indication domicile/extérieur.
+**Sécurité :** ne mets jamais ton Client Secret ni un jeton Sorare dans le code, dans un commit ou dans un chat. Le serveur actuel garde un seul jeton pour tout le serveur : il est fait pour un usage personnel en local, pas pour être mis en ligne tel quel.
 
-Le terrain affiche cinq emplacements Arcade au football (gardien, défenseur, milieu, attaquant, extra). En NBA, l’équipe affiche cinq joueurs; l’étoile choisit le MVP, dont le L10 est exclu du cap affiché. La projection additionne les moyennes L5 disponibles : AA+DS au football, score total en NBA. La composition reste locale dans le navigateur et n’est pas envoyée à Sorare.
+## Ajouter une nouveauté à venir
 
-Le logo est repris depuis le fichier fourni et intégré à l’écran de connexion et à l’en-tête.
-
-Pour arrêter le site, fais `Ctrl+C` dans la fenêtre PowerShell. Le jeton OAuth reste en mémoire pendant que le site tourne; il n'est ni affiché, ni écrit sur le disque, ni envoyé au navigateur. Fermer le serveur efface ce jeton. Le prototype ne fait aucune action d'achat, de vente ou de composition.
-
-Ne colle pas ton Client Secret ni un jeton Sorare dans ce chat.
+Dans `public/index.html`, section `#lp-roadmap` : une balise `<article>` par idée, avec son statut dans `<span class="lp-status">` (ajoute `is-wip` pour « À l’étude »).
 
 ## Vérifier un historique public
 

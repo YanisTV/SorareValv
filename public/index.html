@@ -7,39 +7,113 @@
   <title>SorareValv — ta galerie, plus lisible</title>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/builder.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:opsz,wght@9..40,400;9..40,500;9..40,600;9..40,700&family=Space+Grotesk:wght@500;600;700&display=swap">
+  <link rel="stylesheet" href="/polish.css">
 </head>
 <body>
   <!-- CONNECTION_STATE -->
-  <div id="loading-view" class="loading-shell" hidden>
+  <svg class="sv-defs" width="0" height="0" aria-hidden="true" focusable="false"><defs><linearGradient id="svGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff6cc"/><stop offset=".45" stop-color="#ffd43b"/><stop offset="1" stop-color="#d08a10"/></linearGradient><linearGradient id="svInk" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b2a1d"/><stop offset="1" stop-color="#0f100d"/></linearGradient></defs></svg>
+  <div id="loading-view" class="loading-shell ld" hidden>
+    <div class="lp-bg" aria-hidden="true"><i class="lp-blob lp-blob-1"></i><i class="lp-blob lp-blob-2"></i><i class="lp-grid"></i></div>
     <div class="loading-card">
-      <span class="brand-plaque"><img class="brand-logo" src="/SorareValv-logo.png" alt="SorareValv"></span>
+      <span class="sv-logo ld-logo"><svg class="sv-mark" viewBox="0 0 44 52" aria-hidden="true"><rect class="sv-frame" x="3" y="3" width="38" height="46" rx="8"/><path class="sv-v" d="M12.5 15 22 36.5 31.5 15"/><path class="sv-spark" d="M35 2.5l1.6 3.7 3.7 1.6-3.7 1.6-1.6 3.7-1.6-3.7-3.7-1.6 3.7-1.6z"/></svg><span class="sv-word"><b>SORARE</b><em>Valv</em></span></span>
       <div class="eyebrow">SYNCHRONISATION DE TA GALERIE</div>
-      <h1>On prépare<br><span>ton espace.</span></h1>
+      <h1>On prépare<br><span class="lp-shine">ton espace.</span></h1>
       <p id="loading-message">Connexion à Sorare…</p>
       <div class="loading-meter" role="progressbar" aria-label="Progression du chargement" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="loading-meter-fill"></div></div>
       <div class="loading-progress-line"><strong id="loading-percent">0%</strong><span id="loading-count">Connexion sécurisée</span></div>
+      <ol class="ld-steps" aria-hidden="true"><li data-at="0">Connexion</li><li data-at="20">Cartes</li><li data-at="60">Matchs &amp; scores</li><li data-at="100">Prêt</li></ol>
       <button id="loading-retry" class="primary-button" type="button" hidden>Réessayer le chargement <span>↻</span></button>
     </div>
-    <div class="loading-art"><div class="loading-orbit orbit-one"></div><div class="loading-orbit orbit-two"></div><div class="loading-orbit-core"><span id="loading-orbit-percent">0%</span></div><div class="loading-badge">⚽ <b>AA · DS · L5</b></div></div>
-    <footer>TES CARTES · TES MATCHS · TES SCORES</footer>
+    <div class="loading-art ld-art" aria-hidden="true">
+      <div class="ld-halo"></div>
+      <div class="ld-deck">
+        <span class="ld-slot" style="--a: 0deg"><span class="ld-card ld-c1"><i>SHINY</i><b>+5%</b></span></span>
+        <span class="ld-slot" style="--a: 90deg"><span class="ld-card ld-c2"><i>HOLO</i><b>+10%</b></span></span>
+        <span class="ld-slot" style="--a: 180deg"><span class="ld-card ld-c3"><i>FOUR SUITS</i><b>+15%</b></span></span>
+        <span class="ld-slot" style="--a: 270deg"><span class="ld-card ld-c4"><i>LÉGENDAIRE</i><b>+30%</b></span></span>
+      </div>
+      <svg class="ld-ring" viewBox="0 0 200 200"><circle class="ld-track" cx="100" cy="100" r="88"/><circle id="ld-progress" class="ld-prog" cx="100" cy="100" r="88" pathLength="100"/></svg>
+      <div class="ld-core">
+        <svg class="sv-mark" viewBox="0 0 44 52"><rect class="sv-frame" x="3" y="3" width="38" height="46" rx="8"/><path class="sv-v" d="M12.5 15 22 36.5 31.5 15"/><path class="sv-spark" d="M35 2.5l1.6 3.7 3.7 1.6-3.7 1.6-1.6 3.7-1.6-3.7-3.7-1.6 3.7-1.6z"/></svg>
+        <span id="loading-orbit-percent">0%</span>
+      </div>
+      <div class="lp-chip ld-chip-a">⚽ <b>AA · DS · L5</b></div>
+      <div class="lp-chip ld-chip-b">🏀 <b>16 ★ MAX</b></div>
+    </div>
+    <footer>SORAREVALV <b>V1.0</b> · par Skize</footer>
   </div>
 
-  <div id="login-view" class="login-shell" hidden>
-    <div class="login-card">
-      <a class="brand" href="/" aria-label="SorareValv, accueil"><span class="brand-plaque"><img class="brand-logo" src="/SorareValv-logo.png" alt="SorareValv"></span></a>
-      <div class="eyebrow">TON COFFRE SORARE, ENFIN LISIBLE</div>
-      <h1>Tes cartes.<br><span>Tes prochains choix.</span></h1>
-      <p class="lead">Retrouve tes joueurs et comprends leurs performances récentes, en Football comme en NBA.</p>
-      <a class="primary-button" href="/login">Se connecter avec Sorare <span aria-hidden="true">↗</span></a>
-      <div class="privacy-note"><span class="lock-icon">◈</span><span>Connexion en lecture seule. Ton jeton reste sur cet ordinateur et disparaît quand tu arrêtes le serveur.</span></div>
-    </div>
-    <div class="login-side"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="orbit-core"><span>SV</span></div><div class="float-tag tag-foot">FOOTBALL <b>AA · DS</b></div><div class="float-tag tag-nba">NBA <b>STATS · L5</b></div></div>
-    <footer>PROTOTYPE PRIVÉ · AUCUNE ACTION EFFECTUÉE SUR TON COMPTE</footer>
+  <div id="login-view" class="landing" hidden>
+    <div class="lp-bg" aria-hidden="true"><i class="lp-blob lp-blob-1"></i><i class="lp-blob lp-blob-2"></i><i class="lp-blob lp-blob-3"></i><i class="lp-grid"></i></div>
+
+    <header class="lp-nav">
+      <a class="lp-logo" href="/" aria-label="SorareValv, accueil"><span class="sv-logo"><svg class="sv-mark" viewBox="0 0 44 52" aria-hidden="true"><rect class="sv-frame" x="3" y="3" width="38" height="46" rx="8"/><path class="sv-v" d="M12.5 15 22 36.5 31.5 15"/><path class="sv-spark" d="M35 2.5l1.6 3.7 3.7 1.6-3.7 1.6-1.6 3.7-1.6-3.7-3.7-1.6 3.7-1.6z"/></svg><span class="sv-word"><b>SORARE</b><em>Valv</em></span></span></a>
+      <div class="lp-nav-right"><span class="lp-version"><i></i>V1.0</span><span class="lp-author">par <b>Skize</b></span></div>
+    </header>
+
+    <main class="lp-hero">
+      <section class="lp-copy">
+        <div class="lp-badge"><span>✦</span> VERSION 1 · DISPONIBLE</div>
+        <h1>Tes cartes.<br><span class="lp-shine">Tes prochains choix.</span></h1>
+        <p class="lp-lead">L’outil de scouting Sorare pensé pour choisir vite et bien : score prévu, matchs et cotes, bonus de cartes, capitaine et budget d’étoiles. En Football comme en NBA.</p>
+        <div class="lp-actions">
+          <a class="lp-cta" href="/login">Se connecter avec Sorare <span aria-hidden="true">↗</span></a>
+          <a class="lp-ghost" href="#lp-roadmap">Voir les nouveautés à venir</a>
+        </div>
+        <div class="lp-privacy"><span aria-hidden="true">◈</span>Connexion en lecture seule. Ton jeton reste sur cet ordinateur et disparaît quand tu arrêtes le serveur.</div>
+        <ul class="lp-features">
+          <li><b>Score prévu</b> fiable / moyen / incertain</li>
+          <li><b>Matchs</b> logos, cotes 1 / N / 2, classement</li>
+          <li><b>Bonus</b> Shiny, Holo, Four Suits, Légendaire</li>
+          <li><b>Capitaine</b> +50 % au foot</li>
+          <li><b>Budget</b> 16 ★ en NBA</li>
+        </ul>
+      </section>
+
+      <section class="lp-stage" aria-hidden="true">
+        <div class="lp-ring lp-ring-1"></div>
+        <div class="lp-ring lp-ring-2"></div>
+        <div class="lp-ring lp-ring-3"></div>
+        <div class="lp-cards" title="Touche, clique ou fais glisser les cartes pour les faire tourner">
+          <div class="lp-card lp-card-a" data-depth="1.4"><div class="lp-card-in"><div class="lp-face lp-front"><span class="lp-glare"></span><i>SHINY</i><span class="lp-art">✦</span><b>+5%</b></div><div class="lp-face lp-back"><svg class="sv-mark" viewBox="0 0 44 52"><rect class="sv-frame" x="3" y="3" width="38" height="46" rx="8"/><path class="sv-v" d="M12.5 15 22 36.5 31.5 15"/></svg><small>× 1.05</small></div></div></div>
+          <div class="lp-card lp-card-b" data-depth="1"><div class="lp-card-in"><div class="lp-face lp-front"><span class="lp-glare"></span><i>HOLO</i><span class="lp-art">◈</span><b>+10%</b></div><div class="lp-face lp-back"><svg class="sv-mark" viewBox="0 0 44 52"><rect class="sv-frame" x="3" y="3" width="38" height="46" rx="8"/><path class="sv-v" d="M12.5 15 22 36.5 31.5 15"/></svg><small>× 1.10</small></div></div></div>
+          <div class="lp-card lp-card-c" data-depth="1.7"><div class="lp-card-in"><div class="lp-face lp-front"><span class="lp-glare"></span><i>LÉGENDAIRE</i><span class="lp-art">♛</span><b>+30%</b></div><div class="lp-face lp-back"><svg class="sv-mark" viewBox="0 0 44 52"><rect class="sv-frame" x="3" y="3" width="38" height="46" rx="8"/><path class="sv-v" d="M12.5 15 22 36.5 31.5 15"/></svg><small>× 1.30</small></div></div></div>
+          <div class="lp-card lp-card-d" data-depth="0.8"><div class="lp-card-in"><div class="lp-face lp-front"><span class="lp-glare"></span><i>FOUR SUITS</i><span class="lp-art">♠♥♦♣</span><b>+15%</b></div><div class="lp-face lp-back"><svg class="sv-mark" viewBox="0 0 44 52"><rect class="sv-frame" x="3" y="3" width="38" height="46" rx="8"/><path class="sv-v" d="M12.5 15 22 36.5 31.5 15"/></svg><small>× 1.15</small></div></div></div>
+        </div>
+        <div class="lp-core"><span class="lp-core-glow"></span><span class="sv-logo is-stack"><svg class="sv-mark" viewBox="0 0 44 52" aria-hidden="true"><rect class="sv-frame" x="3" y="3" width="38" height="46" rx="8"/><path class="sv-v" d="M12.5 15 22 36.5 31.5 15"/><path class="sv-spark" d="M35 2.5l1.6 3.7 3.7 1.6-3.7 1.6-1.6 3.7-1.6-3.7-3.7-1.6 3.7-1.6z"/></svg><span class="sv-word"><b>SORARE</b><em>Valv</em></span></span><span class="lp-core-v">V1</span></div>
+        <div class="lp-orbit lp-orbit-a"><span class="lp-chip">⚽ FOOTBALL <b>AA + DS</b></span></div>
+        <div class="lp-orbit lp-orbit-b"><span class="lp-chip">🏀 NBA <b>16 ★ MAX</b></span></div>
+        <div class="lp-orbit lp-orbit-c"><span class="lp-chip lp-chip-gold"><b>C</b> CAPITAINE +50 %</span></div>
+        <div class="lp-pred"><small>PRÉDIT</small><strong>303-359</strong><em>pts</em><span><i></i><i></i><i></i><i></i><i></i></span></div>
+      </section>
+    </main>
+
+    <section id="lp-roadmap" class="lp-roadmap">
+      <div class="lp-section-head">
+        <div class="lp-eyebrow">PROCHAINEMENT</div>
+        <h2>Les nouveautés à venir</h2>
+        <p>Ce qui arrive après la V1. La liste évolue avec tes retours.</p>
+      </div>
+      <!-- Ajoute ou modifie les prochaines nouveautés ici : une <article> par idée, le statut dans <span class="lp-status">. -->
+      <div class="lp-roadmap-grid">
+        <article><span class="lp-status is-wip">À l’étude</span><h3>% de titularisation</h3><p>Le pourcentage de chances d’être titulaire, à côté de chaque joueur.</p></article>
+        <article><span class="lp-status is-wip">À l’étude</span><h3>Probabilité 70+</h3><p>Les chances qu’un joueur dépasse 70 points au prochain match.</p></article>
+        <article><span class="lp-status">Idée</span><h3>Météo des matchs</h3><p>Pluie, vent, froid : la météo prévue au stade le jour du match.</p></article>
+        <article><span class="lp-status">Idée</span><h3>Plusieurs compos sauvegardées</h3><p>Garder plusieurs équipes et les comparer d’un coup d’œil.</p></article>
+        <article><span class="lp-status">Idée</span><h3>Graphique d’évolution</h3><p>La courbe des scores d’un joueur sur toute la saison.</p></article>
+        <article><span class="lp-status">Idée</span><h3>SorareValv en ligne</h3><p>Accessible depuis n’importe où, en HTTPS, sans lancer de serveur.</p></article>
+      </div>
+    </section>
+
+    <footer class="lp-footer"><span>SORAREVALV <b>V1.0</b></span><span>Conçu par <b>Skize</b></span><span>Lecture seule · aucune action sur ton compte Sorare</span></footer>
   </div>
 
   <div id="app-view" class="app-shell" hidden>
     <header class="topbar">
-      <a class="brand" href="/" aria-label="SorareValv, accueil"><span class="brand-plaque"><img class="brand-logo" src="/SorareValv-logo.png" alt="SorareValv"></span></a>
+      <a class="brand" href="/" aria-label="SorareValv, accueil"><span class="sv-logo is-small"><svg class="sv-mark" viewBox="0 0 44 52" aria-hidden="true"><rect class="sv-frame" x="3" y="3" width="38" height="46" rx="8"/><path class="sv-v" d="M12.5 15 22 36.5 31.5 15"/><path class="sv-spark" d="M35 2.5l1.6 3.7 3.7 1.6-3.7 1.6-1.6 3.7-1.6-3.7-3.7-1.6 3.7-1.6z"/></svg><span class="sv-word"><b>SORARE</b><em>Valv</em></span></span></a>
       <div class="topbar-right"><span class="live-state"><i></i> Sorare connecté</span><button id="logout" class="text-button">Déconnecter</button></div>
     </header>
     <main class="workspace">
@@ -52,11 +126,13 @@
           <div class="filter-toolbar">
             <label class="filter-toggle"><input id="available-only" type="checkbox" checked><span>Disponibles</span></label>
             <label class="filter-toggle"><input id="hide-dnp" type="checkbox"><span>Masquer DNP</span></label>
+            <label id="star-budget-wrap" class="filter-toggle budget-filter" hidden title="Masque les cartes qui feraient dépasser 16 étoiles à l’équipe."><input id="star-budget" type="checkbox" checked><span>Budget 16 ★</span></label>
             <label class="filter-toggle followed-filter"><input id="followed-only" type="checkbox"><span>Suivis <b id="followed-count">0</b></span></label>
             <select id="position-filter" class="filter-select" aria-label="Filtrer par poste"><option value="ALL">Tous les postes</option></select>
             <select id="tier-filter" class="filter-select" aria-label="Filtrer par tier"><option value="ALL">Tous les tiers</option></select>
+            <select id="edition-filter" class="filter-select" aria-label="Filtrer par édition"><option value="ALL">Toutes éditions</option></select>
             <select id="match-day-filter" class="filter-select" aria-label="Filtrer par jour de match"><option value="ALL">Tous les jours</option></select>
-            <select id="sort-select" class="filter-select" data-kind="sort" aria-label="Trier les cartes"><option value="stars-desc" selected>Tri · étoiles ↓</option><option value="stars-asc">Tri · étoiles ↑</option><option value="projection-desc">Tri · PRED Valv ↓</option><option value="projection-asc">Tri · PRED Valv ↑</option><option value="l5-desc">Tri · L5 ↓</option><option value="l5-asc">Tri · L5 ↑</option><option value="l10aa-desc">Tri · L10 AA ↓</option><option value="l10aa-asc">Tri · L10 AA ↑</option><option value="ds-desc">Tri · DS ↓</option><option value="ds-asc">Tri · DS ↑</option><option value="l10-desc">Tri · L10 ↓</option><option value="l10-asc">Tri · L10 ↑</option><option value="match-asc">Tri · match bientôt</option><option value="match-desc">Tri · match plus tard</option><option value="name-asc">Tri · nom A–Z</option><option value="name-desc">Tri · nom Z–A</option><option value="position-asc">Tri · poste A–Z</option><option value="position-desc">Tri · poste Z–A</option><option value="rarity-asc">Tri · rareté</option></select>
+            <select id="sort-select" class="filter-select" data-kind="sort" aria-label="Trier les cartes"><option value="stars-desc" selected>Tri · étoiles ↓</option><option value="stars-asc">Tri · étoiles ↑</option><option value="projection-desc">Tri · score prévu ↓</option><option value="projection-asc">Tri · score prévu ↑</option><option value="l5total-desc">Tri · L5 (AA + DS) ↓</option><option value="l5total-asc">Tri · L5 (AA + DS) ↑</option><option value="l5-desc">Tri · L5 ↓</option><option value="l5-asc">Tri · L5 ↑</option><option value="l10aa-desc">Tri · L10 AA ↓</option><option value="l10aa-asc">Tri · L10 AA ↑</option><option value="ds-desc">Tri · DS ↓</option><option value="ds-asc">Tri · DS ↑</option><option value="l10-desc">Tri · L10 ↓</option><option value="l10-asc">Tri · L10 ↑</option><option value="match-asc">Tri · match bientôt</option><option value="match-desc">Tri · match plus tard</option><option value="name-asc">Tri · nom A–Z</option><option value="name-desc">Tri · nom Z–A</option><option value="position-asc">Tri · poste A–Z</option><option value="position-desc">Tri · poste Z–A</option><option value="rarity-asc">Tri · rareté</option></select>
           </div>
           <div class="filter-ranges">
             <label class="compact-control"><span>★ min</span><select id="min-stars"><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option></select></label>
@@ -66,15 +142,24 @@
             <label id="l10-max-wrap" class="compact-control"><span>L10 max</span><input id="max-l10" type="number" step="1" placeholder="—"></label>
             <button id="reset-filters" class="reset-filters" type="button">Effacer</button>
           </div>
-          <div class="filter-row"><div id="rarity-filters" class="rarity-filters"><button class="filter-chip active" data-rarity="ALL">Toutes</button></div><span id="search-hint" class="search-hint">Recherche dans les cartes chargées</span></div>
-          <div class="table-head"><button type="button" class="sort-header" data-sort-key="name">JOUEUR / CARTE</button><button type="button" class="sort-header" data-sort-key="position">POSTE</button><button type="button" class="sort-header" data-sort-key="stars">ÉTOILES</button><button type="button" class="sort-header prediction-heading" data-sort-key="projection">PRED VALV</button><span class="table-label">NOTE</span><button type="button" id="recent-column" class="sort-header" data-sort-key="l5">L5 AA</button><button type="button" id="l10-aa-column" class="sort-header" data-sort-key="l10Aa">L10 AA</button><button type="button" id="secondary-column" class="sort-header" data-sort-key="secondary">L5 DS</button><span class="table-label">H/A</span><span></span></div>
+          <div class="filter-row"><div id="rarity-filters" class="rarity-filters"><button class="filter-chip active" data-rarity="ALL">Toutes</button></div><span id="budget-note" class="budget-note" hidden></span><span id="search-hint" class="search-hint">Recherche dans les cartes chargées</span></div>
+          <div class="table-head"><button type="button" class="sort-header" data-sort-key="name">JOUEUR / CARTE</button><button type="button" class="sort-header" data-sort-key="position">POSTE</button><button type="button" class="sort-header" data-sort-key="stars">ÉTOILES</button><button type="button" class="sort-header prediction-heading" data-sort-key="projection">SCORE PRÉVU</button><span class="table-label">NOTE</span><span class="table-label match-heading">MATCH</span><button type="button" id="l5-total-column" class="sort-header" data-sort-key="l5total" title="L5 AA + L5 DS">L5</button><button type="button" id="recent-column" class="sort-header" data-sort-key="l5">L5 AA</button><button type="button" id="l10-aa-column" class="sort-header" data-sort-key="l10Aa">L10 AA</button><button type="button" id="secondary-column" class="sort-header" data-sort-key="secondary">L5 DS</button><span class="table-label">H/A</span><span></span></div>
           <div id="card-list" class="card-list" aria-live="polite"></div>
           <button id="load-more" class="load-more" hidden>Charger la suite <span>↓</span></button>
           <div id="gallery-error" class="inline-error" hidden></div>
         </section>
         <section id="builder-panel" class="builder-panel">
           <div class="builder-head"><div><div class="eyebrow">COMPOSITION</div><h2>Mon équipe <span id="team-number">01</span></h2><p id="builder-mode">Football Arcade</p></div><div class="builder-controls"><button id="clear-team" class="quiet-button">Vider l’équipe</button></div></div>
-          <div class="builder-summary"><div><span>PROJECTION L5</span><strong id="team-projection">—</strong></div><div id="cap-summary" hidden><span>CAP L10 HORS MVP</span><strong id="team-cap">0 / 120</strong></div><div><span>JOUEURS</span><strong id="team-count">0 / 5</strong></div><button id="mvp-hint" class="summary-help" title="En NBA, clique sur l’étoile d’un joueur pour le choisir comme MVP.">?</button></div>
+          <div class="team-summary">
+            <div class="valv-total" title="Total des scores prévus de tes joueurs. Indicatif, pas une garantie."><span>SCORE PRÉVU DE L’ÉQUIPE</span><strong id="team-valv">—</strong><small id="team-valv-range"></small></div>
+            <div class="summary-tiles">
+              <div class="summary-tile" title="Somme des moyennes des 5 derniers matchs de tes joueurs."><span class="tile-label">Forme L5 cumulée</span><strong id="team-projection">—</strong><small id="team-projection-hint">moyenne des 5 derniers matchs</small></div>
+              <div class="summary-tile" id="cap-summary" hidden><span class="tile-label">Cap L10 <em>hors MVP</em> <button id="mvp-hint" class="summary-help" type="button" title="Le MVP ne compte pas dans le cap. En NBA, clique sur l’étoile d’un joueur pour le choisir comme MVP.">?</button></span><strong id="team-cap">0 / 120</strong><i class="tile-meter"><b id="team-cap-bar"></b></i></div>
+              <div class="summary-tile" id="stars-summary" hidden><span class="tile-label">Étoiles <em>max 16</em></span><strong id="team-stars">0 / 16</strong><i class="tile-meter"><b id="team-stars-bar"></b></i></div>
+              <div class="summary-tile" id="captain-summary"><span class="tile-label">Capitaine <em>+50 %</em></span><strong id="team-captain" class="captain-name">Aucun</strong><small id="team-captain-hint">clique sur C sur une carte</small></div>
+              <div class="summary-tile"><span class="tile-label">Joueurs</span><strong id="team-count">0 / 5</strong><i class="tile-meter"><b id="team-count-bar"></b></i></div>
+            </div>
+          </div>
           <div id="team-message" class="team-message">Départ au poste gardien · clique sur un emplacement pour filtrer les joueurs par poste.</div>
           <div id="pitch" class="pitch football-pitch">
             <div class="pitch-markings"><i class="pitch-half"></i><i class="pitch-circle"></i><i class="pitch-box pitch-box-top"></i><i class="pitch-box pitch-box-bottom"></i></div>
@@ -84,6 +169,9 @@
             <button class="player-slot slot-mid" data-slot="MD" aria-label="Emplacement Milieu"></button>
             <button class="player-slot slot-gk" data-slot="GK" aria-label="Emplacement Gardien"></button>
             <div id="basketball-slots" class="basketball-slots" hidden></div>
+            <div id="pitch-predicted" class="pitch-predicted" tabindex="0" hidden><span class="pp-label">PRÉDIT</span><strong id="pitch-predicted-value">—</strong><small>pts</small><span id="pitch-predicted-dots" class="pp-dots"></span>
+              <div class="pp-popover" role="tooltip"><div class="pp-title">Détail du score prédit</div><table id="pitch-predicted-table"></table><p>Score attendu de la compo : base = score prévu ± 5, puis bonus de carte (Shiny +5 %, Holo +10 %, Four Suits +15 %, Légendaire +30 %) et brassard de capitaine (+50 %).</p></div>
+            </div>
           </div>
           <div class="builder-legend"><span><i class="legend-dot"></i> L5 : moyenne des scores récents</span><span id="nba-cap-note" hidden>Le MVP ne compte pas dans le cap 120 L10</span></div>
         </section>

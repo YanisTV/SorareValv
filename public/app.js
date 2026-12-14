@@ -9,7 +9,7 @@ else loginView.hidden = false;
 if (isConnected) startApp();
 
 function startApp() {
-  const createFootballTeam = () => ({ slots: { GK: null, DF: null, MD: null, FW: null, EXTRA: null }, mvp: null });
+  const createFootballTeam = () => ({ slots: { GK: null, DF: null, MD: null, FW: null, EXTRA: null }, mvp: null, captain: null });
   const createNbaTeam = () => ({ slots: { P1: null, P2: null, P3: null, P4: null, P5: null }, mvp: null });
   const state = {
     sport: 'FOOTBALL',
@@ -19,6 +19,7 @@ function startApp() {
     hasNextPage: false,
     rarity: 'ALL',
     tier: 'ALL',
+    edition: 'ALL',
     matchDay: 'ALL',
     position: 'GK',
     sort: 'stars-desc',
@@ -68,6 +69,55 @@ function startApp() {
     }, { root: list, rootMargin: '100px 0px' })
     : null;
 
+  // Last 5 games per player (mini chart), fetched only for rows that scroll into view.
+  state.recent = new Map();
+  state.recentFailed = new Set();
+  const recentQueue = [];
+  const recentInFlight = new Set();
+  let activeRecent = 0;
+  const recentObserver = 'IntersectionObserver' in window
+    ? new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        recentObserver.unobserve(entry.target);
+        const slug = entry.target.dataset.playerSlug;
+        if (slug) queueRecent(slug, state.sport);
+      }
+    }, { root: list, rootMargin: '150px 0px' })
+    : null;
+
+  function queueRecent(playerSlug, sport) {
+    const key = scoreKey(playerSlug, sport);
+    if (state.recent.has(key) || state.recentFailed.has(key) || recentInFlight.has(key)) return;
+    recentInFlight.add(key);
+    recentQueue.push({ playerSlug, sport, key });
+    drainRecent();
+  }
+
+  function drainRecent() {
+    while (activeRecent < 3 && recentQueue.length) {
+      const task = recentQueue.shift();
+      activeRecent++;
+      fetch(`/api/recent?sport=${encodeURIComponent(task.sport)}&slug=${encodeURIComponent(task.playerSlug)}`)
+        .then(response => response.ok ? response.json() : Promise.reject())
+        .then(data => state.recent.set(task.key, data.games || []))
+        .catch(() => state.recentFailed.add(task.key))
+        .finally(() => {
+          recentInFlight.delete(task.key);
+          activeRecent--;
+          if (task.sport === state.sport) {
+            // Update only this player's cells; a full re-render per answer would be wasteful.
+            list.querySelectorAll('.gallery-row').forEach(row => {
+              if (row.dataset.playerSlug !== task.playerSlug) return;
+              const holder = row.querySelector('.l5-bars');
+              if (holder) holder.outerHTML = recentBarsMarkup(state.recent.get(task.key), task.sport);
+            });
+          }
+          drainRecent();
+        });
+    }
+  }
+
   document.querySelectorAll('.sport-tab').forEach(button => button.addEventListener('click', () => {
     if (button.dataset.sport === state.sport) return;
     state.sport = button.dataset.sport;
@@ -79,6 +129,7 @@ function startApp() {
     state.hasNextPage = false;
     state.rarity = 'ALL';
     state.tier = 'ALL';
+    state.edition = 'ALL';
     state.matchDay = 'ALL';
     state.pendingSlot = state.sport === 'FOOTBALL' ? firstEmptyFootballSlot(state.teams.FOOTBALL) : null;
     state.position = state.pendingSlot ? positionForSlot(state.pendingSlot) : 'ALL';
@@ -100,8 +151,10 @@ function startApp() {
   document.querySelector('#available-only').addEventListener('change', renderCards);
   document.querySelector('#hide-dnp').addEventListener('change', renderCards);
   document.querySelector('#followed-only').addEventListener('change', renderCards);
+  document.querySelector('#star-budget').addEventListener('change', renderCards);
   document.querySelector('#position-filter').addEventListener('change', event => { state.position = event.target.value; renderCards(); });
   document.querySelector('#tier-filter').addEventListener('change', event => { state.tier = event.target.value; renderCards(); });
+  document.querySelector('#edition-filter').addEventListener('change', event => { state.edition = event.target.value; renderCards(); });
   document.querySelector('#match-day-filter').addEventListener('change', event => { state.matchDay = event.target.value; renderCards(); });
   document.querySelector('#sort-select').addEventListener('change', event => {
     state.sort = event.target.value;
@@ -119,6 +172,7 @@ function startApp() {
     else if (key === 'stars') state.sort = `stars-${direction}`;
     else if (key === 'projection') state.sort = `projection-${direction}`;
     else if (key === 'l5') state.sort = `l5-${direction}`;
+    else if (key === 'l5total') state.sort = `l5total-${direction}`;
     else if (key === 'l10Aa') state.sort = `l10aa-${direction}`;
     else state.sort = `${state.sport === 'NBA' ? 'l10' : 'ds'}-${direction}`;
     state.loadAllSummariesForSort = isMetricSort(state.sort);
@@ -138,6 +192,7 @@ function startApp() {
   document.querySelector('#reset-filters').addEventListener('click', () => {
     state.rarity = 'ALL';
     state.tier = 'ALL';
+    state.edition = 'ALL';
     state.matchDay = 'ALL';
     state.position = 'ALL';
     state.sort = 'stars-desc';
@@ -205,11 +260,16 @@ function startApp() {
     document.querySelector('#recent-column').dataset.label = football ? 'L5 AA' : 'L5 SCORE';
     document.querySelector('#secondary-column').dataset.label = football ? 'L5 DS' : 'L10';
     document.querySelector('#l10-aa-column').hidden = !football;
+    document.querySelector('#l5-total-column').hidden = !football;
+    document.querySelector('.gallery-panel').classList.toggle('sport-nba', !football);
     document.querySelectorAll('.l10-aa-cell').forEach(cell => { cell.hidden = !football; });
     document.querySelector('#l10-min-wrap span').textContent = football ? 'L10 AA min' : 'L10 min';
     document.querySelector('#l10-max-wrap span').textContent = football ? 'L10 AA max' : 'L10 max';
     document.querySelector('#mvp-hint').hidden = football;
     document.querySelector('#cap-summary').hidden = football;
+    document.querySelector('#stars-summary').hidden = football;
+    document.querySelector('#star-budget-wrap').hidden = football;
+    document.querySelector('#captain-summary').hidden = !football;
     document.querySelector('#nba-cap-note').hidden = football;
     document.querySelector('#basketball-slots').hidden = football;
     pitch.classList.toggle('football-pitch', football);
@@ -290,6 +350,15 @@ function startApp() {
     document.querySelector('#loading-meter-fill').style.width = `${value}%`;
     document.querySelector('#loading-message').textContent = message;
     document.querySelector('#loading-count').textContent = count;
+    const ring = document.querySelector('#ld-progress');
+    if (ring) ring.style.strokeDashoffset = String(100 - value);
+    const steps = [...document.querySelectorAll('.ld-steps li')];
+    steps.forEach((step, index) => {
+      const at = Number(step.dataset.at);
+      const next = steps[index + 1] ? Number(steps[index + 1].dataset.at) : Infinity;
+      step.classList.toggle('is-done', value >= next || value >= 100);
+      step.classList.toggle('is-active', value >= at && value < next && value < 100);
+    });
   }
 
   function renderRarityFilters() {
@@ -299,7 +368,8 @@ function startApp() {
     for (const rarity of ['ALL', ...rarities]) {
       const button = document.createElement('button');
       button.className = `filter-chip${state.rarity === rarity ? ' active' : ''}`;
-      button.textContent = rarity === 'ALL' ? 'Toutes raretés' : rarity;
+      if (rarity === 'ALL') button.textContent = 'Toutes raretés';
+      else button.innerHTML = `<i class="rarity-dot ${rarityClass(rarity)}"></i>${escapeHtml(rarityLabel(rarity))}`;
       button.addEventListener('click', () => {
         state.rarity = rarity;
         renderRarityFilters();
@@ -356,6 +426,32 @@ function startApp() {
     if (state.tier !== 'ALL' && !tiers.includes(state.tier)) state.tier = 'ALL';
     select.innerHTML = `<option value="ALL">Tous les tiers</option>${tiers.map(tier => `<option value="${escapeHtml(tier)}">${escapeHtml(tierLabel(tier))}</option>`).join('')}`;
     select.value = state.tier;
+    renderEditionOptions();
+  }
+
+  // Edition filter: by finish (Shiny / Holo / Standard) or by collection (Divination, Glitch…).
+  function renderEditionOptions() {
+    const select = document.querySelector('#edition-filter');
+    const editions = state.cards.map(card => parseEdition(card.edition)).filter(Boolean);
+    const count = list => list.reduce((map, key) => map.set(key, (map.get(key) || 0) + 1), new Map());
+    const finishes = count(editions.map(edition => edition.finish).filter(Boolean));
+    const collections = count(editions.map(edition => edition.collection));
+    const finishOptions = ['shiny', 'holo', 'standard'].filter(key => finishes.has(key))
+      .map(key => `<option value="finish:${key}">${FINISH_LABELS[key]} · ${finishes.get(key)}</option>`).join('');
+    const collectionOptions = [...collections].sort((a, b) => b[1] - a[1])
+      .map(([name, total]) => `<option value="col:${escapeHtml(name)}">${escapeHtml(name)} · ${total}</option>`).join('');
+    const values = [...finishes.keys()].map(key => `finish:${key}`).concat([...collections.keys()].map(name => `col:${name}`));
+    if (state.edition !== 'ALL' && !values.includes(state.edition)) state.edition = 'ALL';
+    select.innerHTML = `<option value="ALL">Toutes éditions</option>${finishOptions ? `<optgroup label="Finition">${finishOptions}</optgroup>` : ''}${collectionOptions ? `<optgroup label="Collection">${collectionOptions}</optgroup>` : ''}`;
+    select.value = state.edition;
+  }
+
+  function matchesEdition(card) {
+    if (state.edition === 'ALL') return true;
+    const edition = parseEdition(card.edition);
+    if (!edition) return false;
+    const [kind, value] = state.edition.split(/:(.*)/);
+    return kind === 'finish' ? edition.finish === value : edition.collection === value;
   }
 
   function renderMatchDayOptions() {
@@ -384,6 +480,7 @@ function startApp() {
     document.querySelector('#position-filter').value = 'ALL';
     document.querySelector('#followed-only').checked = false;
     document.querySelector('#tier-filter').value = 'ALL';
+    document.querySelector('#edition-filter').value = 'ALL';
     document.querySelector('#match-day-filter').value = 'ALL';
     document.querySelector('#sort-select').value = state.sort;
     document.querySelector('#min-stars').value = '0';
@@ -394,8 +491,33 @@ function startApp() {
     return ['#min-score', '#max-score', '#min-l10', '#max-l10'].some(selector => document.querySelector(selector).value !== '');
   }
 
+  // NBA Set: 16 stars for 5 cards. The next card may use what is left, minus the cheapest
+  // possible card for each slot still to fill after it.
+  function starBudget() {
+    if (state.sport !== 'NBA' || !document.querySelector('#star-budget').checked) return null;
+    const members = Object.values(currentTeam().slots).filter(Boolean);
+    const slotsLeft = 5 - members.length;
+    if (slotsLeft <= 0) return null;
+    const used = members.reduce((sum, member) => sum + (Number(member.stars) || 0), 0);
+    const inTeam = new Set(members.map(member => member.playerSlug));
+    const candidates = state.cards.filter(card => !inTeam.has(card.playerSlug)).map(card => Number(card.stars) || 0);
+    const cheapest = candidates.length ? Math.min(...candidates) : 0;
+    const remaining = MAX_TEAM_STARS - used;
+    return { used, remaining, slotsLeft, maxStars: Math.max(0, remaining - (slotsLeft - 1) * cheapest) };
+  }
+
+  function renderBudgetNote(budget) {
+    const note = document.querySelector('#budget-note');
+    note.hidden = !budget;
+    if (!budget) return;
+    note.classList.toggle('over', budget.remaining < 0);
+    note.textContent = budget.remaining < 0
+      ? `Budget dépassé : ${format(budget.used)} / ${MAX_TEAM_STARS} ★`
+      : `Budget : ${format(budget.remaining)} ★ restantes pour ${budget.slotsLeft} joueur${budget.slotsLeft > 1 ? 's' : ''} · cartes jusqu’à ${format(budget.maxStars)} ★ affichées`;
+  }
+
   function isMetricSort(sort) {
-    return /^(l10aa|l5|ds|l10)-/.test(sort);
+    return /^(l10aa|l5total|l5|ds|l10)-/.test(sort);
   }
 
   function ensureSummariesForLoaded() {
@@ -414,7 +536,9 @@ function startApp() {
     const maxL10 = numberOrNull(document.querySelector('#max-l10').value);
     const selectedDay = document.querySelector('#match-day-filter').value;
     const selectedPlayers = new Set(Object.values(currentTeam().slots).filter(Boolean).map(member => member.playerSlug));
+    const budget = starBudget();
     const filtered = state.cards.filter(card => {
+      if (budget && Number(card.stars || 0) > budget.maxStars + 1e-9 && !selectedPlayers.has(card.playerSlug)) return false;
       const matchesText = !term || card.name.toLocaleLowerCase('fr').includes(term);
       const scores = (card.playerSlug && state.scoreCache.get(scoreKey(card.playerSlug))) || (card.playerSlug && state.summaryCache.get(scoreKey(card.playerSlug))) || card.summary || null;
       const score = scores?.l5 == null ? null : Number(scores.l5);
@@ -422,7 +546,7 @@ function startApp() {
       const l10 = currentL10 == null ? null : Number(currentL10);
       const stars = card.stars == null ? null : Number(card.stars);
       const matchesPosition = state.position === 'ALL' || positionMatches(card, state.position, state.sport);
-      const matchesTier = state.tier === 'ALL' || card.tier === state.tier;
+      const matchesTier = (state.tier === 'ALL' || card.tier === state.tier) && matchesEdition(card);
       const matchesDay = selectedDay === 'ALL' || (card.matchDate && localDateKey(card.matchDate) === selectedDay);
       const matchesAvailability = !availableOnly || !selectedPlayers.has(card.playerSlug);
       const matchesDnp = !hideDnp || String(card.tier || '').toUpperCase() !== 'DNP';
@@ -437,10 +561,12 @@ function startApp() {
       const noFollowedPlayers = document.querySelector('#followed-only').checked && countFollowedPlayers() === 0;
       list.innerHTML = `<div class="empty-list">${noFollowedPlayers ? 'Aucun joueur suivi pour le moment. Clique sur ◇ dans une ligne pour garder un joueur sous la main.' : term && state.hasNextPage ? 'Aucun résultat dans les cartes chargées. Charge la suite pour étendre la recherche.' : 'Aucune carte ne correspond à ces filtres.'}</div>`;
       document.querySelector('#search-hint').textContent = `0 / ${state.cards.length} chargées`;
+      renderBudgetNote(budget);
       loadMore.hidden = noFollowedPlayers || !state.hasNextPage;
       return;
     }
     document.querySelector('#search-hint').textContent = `${filtered.length} affichées / ${state.cards.length} chargées`;
+    renderBudgetNote(budget);
     const fragment = document.createDocumentFragment();
     filtered.forEach(card => {
       const row = document.createElement('div');
@@ -460,16 +586,16 @@ function startApp() {
       const l10Aa = state.sport === 'FOOTBALL' && scores?.l10Aa != null ? format(scores.l10Aa) : '—';
       const starsMarkup = renderStars(card.stars, 'player-stars');
       const forecast = buildValvForecast(card, scores, state.sport);
-      const forecastMarkup = forecast ? `<span class="valv-forecast ${forecast.level}" title="${escapeHtml(forecast.explanation)}"><strong>${format(forecast.low)}–${format(forecast.high)}</strong><small>centre ${format(forecast.center)}</small></span>` : '<span class="valv-forecast unavailable">—</span>';
+      const forecastMarkup = forecast ? `<span class="valv-forecast ${forecast.level}" title="${escapeHtml(forecast.explanation)}"><strong>${Math.round(forecast.center)}</strong><small><i class="confidence-dots" aria-hidden="true"></i>${forecast.label}</small></span>` : '<span class="valv-forecast unavailable">—</span>';
       const confidenceMarkup = forecast ? `<span class="forecast-grade grade-${forecast.grade.toLowerCase()}" title="${escapeHtml(forecast.explanation)}">${forecast.grade}</span>` : '<span class="forecast-grade unavailable">—</span>';
       const matchSide = card.matchSide === 'HOME' ? '<span class="venue-home" title="Joue à domicile">H</span>' : card.matchSide === 'AWAY' ? '<span class="venue-away" title="Joue à l’extérieur">A</span>' : '—';
       const l10AaHidden = state.sport === 'NBA' ? 'hidden' : '';
-      const nextGame = card.matchDate
+      const nextGame = card.match?.home ? matchMetaMarkup(card) : card.matchDate
         ? `<span class="player-next-game">${escapeHtml(formatMatchBadge(card.matchDate))}${card.matchHomeTeam ? ` · ${escapeHtml(card.matchHomeTeam)}${card.matchAwayTeam ? `–${escapeHtml(card.matchAwayTeam)}` : ''}` : ''}</span>`
         : '<span class="player-next-game no-match">Pas de match annoncé</span>';
       const alreadyInTeam = Object.values(currentTeam().slots).some(member => member?.playerSlug === card.playerSlug);
       const isFollowed = state.followedPlayers.has(followKey(card));
-      row.innerHTML = `<div class="player-main"><button type="button" class="player-row${state.selectedSlug === card.playerSlug ? ' selected' : ''}" aria-label="Afficher la fiche de ${escapeHtml(card.name)}"><span class="player-avatar">${avatarMarkup(initials, card.avatarUrl || card.imageUrl)}</span><span class="player-info"><span class="player-name">${escapeHtml(card.name)}</span><span class="player-meta"><span>${escapeHtml(card.rarity || 'Carte')}</span><span class="meta-separator">·</span><span>${escapeHtml(tierLabel(card.tier || 'Sorare'))}</span></span>${nextGame}</span></button><button type="button" class="follow-toggle${isFollowed ? ' is-followed' : ''}" aria-pressed="${isFollowed}" title="${isFollowed ? 'Retirer des joueurs suivis' : 'Ajouter aux joueurs suivis'}" aria-label="${isFollowed ? 'Ne plus suivre' : 'Suivre'} ${escapeHtml(card.name)}">${isFollowed ? '◆' : '◇'}</button></div><span class="position-cell">${escapeHtml(positions.map(shortPosition).join('/ ') || '—')}</span><span class="stars-cell">${starsMarkup}</span><span class="score-cell projection-cell">${forecastMarkup}</span><span class="score-cell grade-cell">${confidenceMarkup}</span><span class="score-cell form-cell">${recent}</span><span class="score-cell form-cell l10-aa-cell" ${l10AaHidden}>${l10Aa}</span><span class="score-cell form-cell secondary-score">${secondary}</span><span class="score-cell venue-cell">${matchSide}</span><button type="button" class="add-card${alreadyInTeam ? ' already-in-team' : ''}" title="${alreadyInTeam ? 'Déjà dans l’équipe' : 'Ajouter à l’équipe'}" aria-label="${alreadyInTeam ? 'Déjà dans l’équipe' : `Ajouter ${escapeHtml(card.name)} à l’équipe}`}" ${alreadyInTeam ? 'disabled' : ''}>${alreadyInTeam ? '✓' : '+'}</button>`;
+      row.innerHTML = `<div class="player-main"><button type="button" class="player-row${state.selectedSlug === card.playerSlug ? ' selected' : ''}" aria-label="Afficher la fiche de ${escapeHtml(card.name)}"><span class="player-avatar">${avatarMarkup(initials, card.avatarUrl || card.imageUrl)}</span><span class="player-info"><span class="player-name-line"><span class="player-name">${escapeHtml(card.name)}</span>${bonusMarkup(card.edition)}</span><span class="player-meta">${isCommon(card.rarity) ? '' : `<span class="rarity-tag ${rarityClass(card.rarity)}"><i class="rarity-dot ${rarityClass(card.rarity)}"></i>${escapeHtml(card.rarity ? rarityLabel(card.rarity) : 'Carte')}</span><span class="meta-separator">·</span>`}<span>${escapeHtml(tierLabel(card.tier || 'Sorare'))}</span></span>${nextGame}</span></button><button type="button" class="follow-toggle${isFollowed ? ' is-followed' : ''}" aria-pressed="${isFollowed}" title="${isFollowed ? 'Retirer des joueurs suivis' : 'Ajouter aux joueurs suivis'}" aria-label="${isFollowed ? 'Ne plus suivre' : 'Suivre'} ${escapeHtml(card.name)}">${isFollowed ? '◆' : '◇'}</button></div><span class="position-cell">${escapeHtml(positions.map(shortPosition).join('/ ') || '—')}</span><span class="stars-cell">${starsMarkup}</span><span class="score-cell projection-cell">${forecastMarkup}</span><span class="score-cell grade-cell">${confidenceMarkup}</span><span class="match-cell">${matchCellMarkup(card)}</span><span class="score-cell l5-total-cell" ${state.sport === 'NBA' ? 'hidden' : ''}>${l5TotalMarkup(scores)}</span><span class="score-cell form-cell l5-cell">${recentBarsMarkup(key ? state.recent.get(key) : null, state.sport)}<span class="l5-value">${recent}</span></span><span class="score-cell form-cell l10-aa-cell" ${l10AaHidden}>${l10Aa}</span><span class="score-cell form-cell secondary-score">${secondary}</span><span class="score-cell venue-cell">${matchSide}</span><button type="button" class="add-card${alreadyInTeam ? ' already-in-team' : ''}" title="${alreadyInTeam ? 'Déjà dans l’équipe' : 'Ajouter à l’équipe'}" aria-label="${alreadyInTeam ? 'Déjà dans l’équipe' : `Ajouter ${escapeHtml(card.name)} à l’équipe}`}" ${alreadyInTeam ? 'disabled' : ''}>${alreadyInTeam ? '✓' : '+'}</button>`;
       if (failed) row.classList.add('summary-failed');
       row.dataset.playerSlug = card.playerSlug || '';
       row.querySelector('.player-row').addEventListener('click', () => selectPlayer(card));
@@ -489,6 +615,7 @@ function startApp() {
       });
       row.addEventListener('dragend', () => row.classList.remove('dragging'));
       fragment.append(row);
+      if (key && recentObserver && !state.recent.has(key) && !state.recentFailed.has(key)) recentObserver.observe(row);
       const needsSummary = card.playerSlug && !state.summaryCache.has(key) && !state.summaryFailed.has(key);
       if (card.playerSlug && summaryObserver && needsSummary) summaryObserver.observe(row);
     });
@@ -677,6 +804,13 @@ function startApp() {
       setTeamMessage(`L’emplacement ${slotLabel(slot)} est déjà pris. Retire le joueur avant de le remplacer.`);
       return;
     }
+    if (sport === 'NBA') {
+      const used = Object.values(team.slots).filter(Boolean).reduce((sum, member) => sum + (Number(member.stars) || 0), 0);
+      if (used + (Number(card.stars) || 0) > MAX_TEAM_STARS + 1e-9) {
+        setTeamMessage(`${card.name} ferait passer l’équipe à ${format(used + (Number(card.stars) || 0))} ★, au-dessus de ${MAX_TEAM_STARS} ★.`);
+        return;
+      }
+    }
     state.addingCardSlug = card.playerSlug;
     setTeamMessage(`Récupération des scores de ${card.name}…`);
     try {
@@ -765,6 +899,7 @@ function startApp() {
       if (action === 'remove') {
         currentTeam().slots[key] = null;
         if (currentTeam().mvp === member?.slug) currentTeam().mvp = firstMember()?.slug || null;
+        if (currentTeam().captain === member?.slug) currentTeam().captain = null;
         if (state.sport === 'FOOTBALL') {
           state.pendingSlot = firstEmptyFootballSlot(currentTeam());
           if (state.pendingSlot) syncPositionToPendingSlot();
@@ -774,6 +909,15 @@ function startApp() {
           : `${member.name} retiré de l’équipe.`);
         renderTeam();
         renderCards();
+        return;
+      }
+      if (action === 'captain') {
+        const team = currentTeam();
+        team.captain = team.captain === member?.slug ? null : member?.slug || null;
+        setTeamMessage(team.captain
+          ? `${member.name} est capitaine · son score compte +50 %.`
+          : `${member.name} n’est plus capitaine.`);
+        renderTeam();
         return;
       }
       if (action === 'mvp') {
@@ -796,6 +940,13 @@ function startApp() {
     slot.addEventListener('dragover', event => { event.preventDefault(); slot.classList.add('drop-hover'); });
     slot.addEventListener('dragleave', () => slot.classList.remove('drop-hover'));
     slot.addEventListener('drop', event => { slot.classList.remove('drop-hover'); handleDrop(event, slot.dataset.slot); });
+  }
+
+  function setMeter(selector, ratio, over) {
+    const bar = document.querySelector(selector);
+    if (!bar) return;
+    bar.style.width = `${Math.round(Math.max(0, Math.min(1, ratio)) * 100)}%`;
+    bar.classList.toggle('over', Boolean(over));
   }
 
   function firstMember() { return Object.values(currentTeam().slots).find(Boolean) || null; }
@@ -833,18 +984,45 @@ function startApp() {
     });
 
     const members = Object.values(currentTeam().slots).filter(Boolean);
-    const projectionValues = members.map(member => prediction(member)).filter(value => value !== null);
+    const factor = member => football && member.slug === currentTeam().captain ? CAPTAIN_BONUS : 1;
+    const projectionValues = members.map(member => { const value = prediction(member); return value === null ? null : value * factor(member); }).filter(value => value !== null);
     const projection = projectionValues.reduce((sum, value) => sum + value, 0);
     const projectionMissing = projectionValues.length < members.length;
     document.querySelector('#team-projection').textContent = members.length
       ? `${format(projection)}${projectionMissing ? ' +' : ''}`
       : '—';
+    const forecasts = members.map(member => memberPrediction(member))
+      .filter(Boolean)
+      .map(pred => ({ center: pred.totalCenter, low: pred.totalLow, high: pred.totalHigh }));
+    renderPitchPrediction(members);
+    const valvMissing = forecasts.length < members.length;
+    const valvNode = document.querySelector('#team-valv');
+    const valvRange = document.querySelector('#team-valv-range');
+    if (forecasts.length) {
+      const sum = key => forecasts.reduce((total, forecast) => total + forecast[key], 0);
+      valvNode.textContent = `${format(sum('center'))}${valvMissing ? ' +' : ''}`;
+      valvRange.textContent = `${format(sum('low'))}–${format(sum('high'))}`;
+    } else {
+      valvNode.textContent = '—';
+      valvRange.textContent = '';
+    }
     document.querySelector('#team-count').textContent = `${members.length} / 5`;
-    const capBlock = document.querySelector('#cap-summary');
-    capBlock.hidden = football;
+    const captainMember = football ? members.find(member => member.slug === currentTeam().captain) : null;
+    document.querySelector('#captain-summary').hidden = !football;
+    document.querySelector('#team-captain').textContent = captainMember ? captainMember.name : 'Aucun';
+    document.querySelector('#team-captain-hint').textContent = captainMember ? 'score × 1,5 (+50 %)' : 'clique sur C sur une carte';
+    setMeter('#team-count-bar', members.length / 5, false);
+    document.querySelector('#cap-summary').hidden = football;
+    document.querySelector('#stars-summary').hidden = football;
     if (!football) {
+      // Basketball Set: the 5 cards may total at most 16 stars.
+      const stars = members.reduce((sum, member) => sum + (Number(member.stars) || 0), 0);
+      const starsNode = document.querySelector('#team-stars');
+      starsNode.textContent = `${format(stars)} / ${MAX_TEAM_STARS}`;
+      starsNode.classList.toggle('over-cap', stars > MAX_TEAM_STARS);
+      setMeter('#team-stars-bar', stars / MAX_TEAM_STARS, stars > MAX_TEAM_STARS);
       const nonMvp = members.filter(member => member.slug !== currentTeam().mvp);
-      const capValues = nonMvp.map(member => member.scores?.l10).filter(value => value != null);
+      const capValues = nonMvp.map(member => memberScores(member).l10).filter(value => value != null);
       const cap = capValues.reduce((sum, value) => sum + Number(value), 0);
       const capMissing = capValues.length < nonMvp.length || members.length < 5;
       const capLabel = `${format(cap)}${capMissing ? ' + ?' : ''} / 120`;
@@ -852,17 +1030,93 @@ function startApp() {
       capNode.textContent = capLabel;
       capNode.classList.toggle('over-cap', cap > 120);
       capNode.classList.toggle('incomplete-cap', capMissing);
+      setMeter('#team-cap-bar', cap / 120, cap > 120);
     }
     document.querySelector('#basketball-slots').hidden = football;
     pitch.classList.toggle('football-pitch', football);
     pitch.classList.toggle('basketball-pitch', !football);
   }
 
+  // Merge the gallery summary (L10, DS) with the detailed scores fetched on add; non-null values win.
+  function memberScores(member) {
+    const cached = member.playerSlug ? state.summaryCache.get(scoreKey(member.playerSlug)) : null;
+    const merged = { ...(member.summary || {}) };
+    for (const source of [cached, member.scores]) {
+      for (const [key, value] of Object.entries(source || {})) if (value != null) merged[key] = value;
+    }
+    return merged;
+  }
+
+  // Score shown for a card in the lineup, Sorare Buddy style:
+  // base = score prévu ± 5, bonus = card edition bonus + captain 50 % (football), total = base × (1 + bonus).
+  function memberPrediction(member) {
+    const forecast = buildValvForecast(member, memberScores(member), state.sport);
+    if (!forecast) return null;
+    const captain = state.sport === 'FOOTBALL' && member.slug === currentTeam().captain;
+    const cardPercent = cardBonus(member.edition)?.percent || 0;
+    const bonus = cardPercent + (captain ? 50 : 0);
+    const center = Math.round(forecast.center);
+    const low = Math.max(0, center - PRED_HALF_WINDOW);
+    const high = center + PRED_HALF_WINDOW;
+    const multiplier = 1 + bonus / 100;
+    return { forecast, captain, cardPercent, bonus, low, high, center,
+      totalLow: Math.round(low * multiplier), totalHigh: Math.round(high * multiplier), totalCenter: center * multiplier };
+  }
+
   function renderSlotMember(member) {
-    const mvp = state.sport === 'NBA' && member.slug === currentTeam().mvp;
+    const football = state.sport === 'FOOTBALL';
+    const mvp = !football && member.slug === currentTeam().mvp;
     const initials = member.name.split(/\s+/).slice(0,2).map(part=>part[0]||'').join('').toUpperCase();
     const cardArt = member.imageUrl ? `<img src="${escapeHtml(member.imageUrl)}" alt="${escapeHtml(member.name)}" loading="lazy" referrerpolicy="no-referrer">` : avatarMarkup(initials, member.avatarUrl);
-    return `<span class="slot-member"><span class="slot-card-art">${cardArt}</span><span class="slot-actions">${state.sport === 'NBA' ? `<span class="slot-action star-action${mvp ? ' is-mvp' : ''}" data-action="mvp" title="${mvp ? 'MVP sélectionné' : 'Choisir comme MVP'}">★</span>` : ''}<span class="slot-action remove-action" data-action="remove" title="Retirer">×</span></span></span>`;
+    const pred = memberPrediction(member);
+    const captain = Boolean(pred?.captain) || (football && member.slug === currentTeam().captain);
+    const scores = memberScores(member);
+    const l5 = football ? l5Total(numberOrNull(scores.l5), numberOrNull(scores.dsL5)) : numberOrNull(scores.l5);
+    const tone = l5 === null ? 'none' : football
+      ? l5 >= 70 ? 'top' : l5 >= 55 ? 'good' : l5 >= 40 ? 'mid' : 'low'
+      : l5 >= 45 ? 'top' : l5 >= 32 ? 'good' : l5 >= 20 ? 'mid' : 'low';
+    const roleAction = football
+      ? `<span class="slot-action captain-action${captain ? ' is-captain' : ''}" data-action="captain" title="${captain ? 'Capitaine (+50 %) · clique pour retirer' : 'Nommer capitaine (+50 %)'}">C</span>`
+      : `<span class="slot-action star-action${mvp ? ' is-mvp' : ''}" data-action="mvp" title="${mvp ? 'MVP sélectionné' : 'Choisir comme MVP'}">★</span>`;
+    const grade = pred ? `<span class="pcard-grade grade-${pred.forecast.grade.toLowerCase()}" title="${escapeHtml(pred.forecast.explanation)}">${pred.forecast.grade}</span>` : '<span class="pcard-grade unavailable">—</span>';
+    const bonusLabel = pred ? `+${pred.bonus}%` : '—';
+    const bonusTitle = pred ? `Bonus ${pred.cardPercent ? `carte +${pred.cardPercent} %` : 'carte +0 %'}${captain ? ' + capitaine +50 %' : ''}` : '';
+    return `<span class="pcard${captain ? ' has-captain' : ''}${mvp ? ' has-mvp' : ''}">`
+      + grade
+      + `<span class="pcard-art">${cardArt}${captain ? '<span class="pcard-captain" aria-label="Capitaine">C</span>' : ''}<span class="slot-actions">${roleAction}<span class="slot-action remove-action" data-action="remove" title="Retirer">×</span></span></span>`
+      + `<span class="pcard-info">`
+      + `<span class="pcard-row"><b class="pcard-l5 tone-${tone}" title="${football ? 'L5 = AA + DS' : 'Score moyen L5'}">${l5 === null ? '—' : Math.round(l5)}</b><span class="pcard-bonus${pred?.bonus ? ' has-bonus' : ''}" title="${escapeHtml(bonusTitle)}">${bonusLabel}</span></span>`
+      + `<span class="pcard-row pcard-pred"><span><small>PRÉD</small>${pred ? `${pred.low}-${pred.high}` : '—'}</span><span><small>TOTAL</small>${pred ? `${pred.totalLow}-${pred.totalHigh}` : '—'}</span></span>`
+      + slotMatchMarkup(member)
+      + '</span></span>';
+  }
+
+  // "A vs [logo] 54% 21:00": venue, opponent, player's team win odds, kickoff time.
+  function slotMatchMarkup(member) {
+    const side = member.matchSide === 'HOME' ? 'home' : member.matchSide === 'AWAY' ? 'away' : null;
+    if (!member.matchDate) return '<span class="pcard-row pcard-match"><span class="pcard-nomatch">Pas de match</span></span>';
+    const opponent = side && member.match ? member.match[side === 'home' ? 'away' : 'home'] : null;
+    const win = side && member.match ? member.match[side === 'home' ? 'homeWin' : 'awayWin'] : null;
+    const level = win == null ? '' : win >= 50 ? 'high' : win >= 35 ? 'mid' : 'low';
+    const time = new Date(member.matchDate).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+    const day = new Date(member.matchDate).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+    const logo = opponent?.logo ? `<img src="${escapeHtml(opponent.logo)}" alt="${escapeHtml(opponent.name || '')}" title="${escapeHtml(opponent.name || '')}" referrerpolicy="no-referrer">` : `<b title="${escapeHtml(opponent?.name || '')}">${escapeHtml((opponent?.name || '?').slice(0, 3).toUpperCase())}</b>`;
+    return `<span class="pcard-row pcard-match" title="${escapeHtml(day)} ${time}">${side ? `<i class="venue-${side}">${side === 'home' ? 'H' : 'A'}</i>` : ''}<span class="pcard-vs">vs</span>${logo}${win != null ? `<span class="match-odd is-player odd-${level}">${win}%</span>` : ''}<span class="pcard-time">${time}</span></span>`;
+  }
+
+  // Top-right chip on the pitch + hover table (Joueur / Base / Bonus / Total).
+  function renderPitchPrediction(members) {
+    const chip = document.querySelector('#pitch-predicted');
+    const rows = members.map(member => ({ member, pred: memberPrediction(member) }));
+    const known = rows.filter(row => row.pred);
+    chip.hidden = !members.length;
+    if (!members.length) return;
+    const sum = key => known.reduce((total, row) => total + row.pred[key], 0);
+    const missing = known.length < members.length;
+    document.querySelector('#pitch-predicted-value').textContent = known.length ? `${sum('totalLow')}-${sum('totalHigh')}${missing ? '+' : ''}` : '—';
+    document.querySelector('#pitch-predicted-dots').innerHTML = Array.from({ length: 5 }, (_, index) => `<i class="${index < members.length ? 'on' : ''}"></i>`).join('');
+    const body = rows.map(({ member, pred }) => `<tr><td>${pred?.captain ? '<b class="pred-c">(C)</b> ' : ''}${escapeHtml(member.name)}</td><td>${pred ? `${pred.low}-${pred.high}` : '—'}</td><td>${pred ? `+${pred.bonus}%` : '—'}</td><td>${pred ? `${pred.totalLow}-${pred.totalHigh}` : '—'}</td></tr>`).join('');
+    document.querySelector('#pitch-predicted-table').innerHTML = `<thead><tr><th>Joueur</th><th>Base</th><th>Bonus</th><th>Total</th></tr></thead><tbody>${body}</tbody><tfoot><tr><td>Total</td><td>${known.length ? `${sum('low')}-${sum('high')}` : '—'}</td><td></td><td>${known.length ? `${sum('totalLow')}-${sum('totalHigh')}` : '—'}</td></tr></tfoot>`;
   }
 
   function prediction(member) {
@@ -890,7 +1144,7 @@ function startApp() {
     const identity = card.positions?.length ? card.positions.map(shortPosition).join(' / ') : football ? 'Football' : 'NBA';
     detail.hidden = false;
     detail.classList.remove('empty-detail');
-    detail.innerHTML = `<div class="detail-content"><div class="detail-top detail-hero"><div class="detail-artwork">${avatarMarkup(card.name.split(/\s+/).slice(0,2).map(part=>part[0]||'').join('').toUpperCase(), card.imageUrl)}</div><div class="detail-title"><div class="eyebrow">${football ? 'RAPPORT JOUEUR · FOOTBALL' : 'SCOUT REPORT · BASKETBALL'}</div><h2>${escapeHtml(card.name)}</h2><div class="detail-tags"><span class="detail-tag">${escapeHtml(card.rarity || 'Carte')}</span><span class="detail-tag">${escapeHtml(identity)}</span>${card.tier ? `<span class="detail-tag tier">${escapeHtml(tierLabel(card.tier))}</span>` : ''}</div><div class="detail-hero-form"><span>FORME MOYENNE L5</span><b>${scores.l5 === null ? '—' : format(scores.l5)}</b><small>${scores.appearances} apparitions terminées disponibles</small></div></div></div><section class="player-schedule"><div class="schedule-heading"><div><div class="eyebrow">CALENDRIER</div><h3>Choisir un jour ou un match</h3></div><label class="schedule-picker"><span>JOUR</span><select id="game-day-select" disabled><option>Chargement du calendrier…</option></select></label></div><div id="game-day-display" class="game-day-display"><div class="schedule-empty">Chargement des prochains matchs…</div></div></section><div class="metric-grid"><article class="metric-card primary"><div class="metric-label">${titleMetric}</div><div class="metric-value">${scores.l5 === null ? '—' : format(scores.l5)}</div><div class="metric-caption">${scores.latestValues?.length || 0}/5 apparitions terminées</div></article>${ds}<article class="metric-card"><div class="metric-label">${weightedLabel}</div><div class="metric-value">${weightedValue}</div><div class="metric-caption">${scores.weighted === null ? 'En attente de données' : 'Indicateur de forme récente'}</div></article></div>${missing}<div class="section-title">Scores récents <small>du plus récent au plus ancien</small></div>${bars}${stats}<p class="detail-copy">${scores.nonFinal} score(s) non définitif(s) écarté(s) du calcul. Les historiques peuvent être incomplets selon le joueur.</p></div>`;
+    detail.innerHTML = `<div class="detail-content"><div class="detail-top detail-hero"><div class="detail-artwork">${avatarMarkup(card.name.split(/\s+/).slice(0,2).map(part=>part[0]||'').join('').toUpperCase(), card.imageUrl)}</div><div class="detail-title"><div class="eyebrow">${football ? 'RAPPORT JOUEUR · FOOTBALL' : 'SCOUT REPORT · BASKETBALL'}</div><h2>${escapeHtml(card.name)}</h2><div class="detail-tags"><span class="detail-tag rarity-tag ${rarityClass(card.rarity)}"><i class="rarity-dot ${rarityClass(card.rarity)}"></i>${escapeHtml(card.rarity ? rarityLabel(card.rarity) : 'Carte')}</span>${card.edition ? `<span class="detail-tag">${editionMarkup(card.edition)}</span>` : ''}<span class="detail-tag">${escapeHtml(identity)}</span>${card.tier ? `<span class="detail-tag tier">${escapeHtml(tierLabel(card.tier))}</span>` : ''}</div><div class="detail-hero-form"><span>FORME MOYENNE L5</span><b>${scores.l5 === null ? '—' : format(scores.l5)}</b><small>${scores.appearances} apparitions terminées disponibles</small></div></div></div><section class="player-schedule"><div class="schedule-heading"><div><div class="eyebrow">CALENDRIER</div><h3>Choisir un jour ou un match</h3></div><label class="schedule-picker"><span>JOUR</span><select id="game-day-select" disabled><option>Chargement du calendrier…</option></select></label></div><div id="game-day-display" class="game-day-display"><div class="schedule-empty">Chargement des prochains matchs…</div></div></section><div class="metric-grid"><article class="metric-card primary"><div class="metric-label">${titleMetric}</div><div class="metric-value">${scores.l5 === null ? '—' : format(scores.l5)}</div><div class="metric-caption">${scores.latestValues?.length || 0}/5 apparitions terminées</div></article>${ds}<article class="metric-card"><div class="metric-label">${weightedLabel}</div><div class="metric-value">${weightedValue}</div><div class="metric-caption">${scores.weighted === null ? 'En attente de données' : 'Indicateur de forme récente'}</div></article></div>${missing}<div class="section-title">Scores récents <small>du plus récent au plus ancien</small></div>${bars}${stats}<p class="detail-copy">${scores.nonFinal} score(s) non définitif(s) écarté(s) du calcul. Les historiques peuvent être incomplets selon le joueur.</p></div>`;
     detail.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
@@ -932,7 +1186,8 @@ function buildValvForecast(card, scores, sport) {
   const l10 = numberOrNull(sport === 'FOOTBALL' ? scores?.l10Aa : scores?.l10);
   const decisive = sport === 'FOOTBALL' ? numberOrNull(scores?.dsL5) : 0;
   const recent = l5 === null ? null : l5 + (decisive || 0);
-  const longTerm = l10;
+  // Sorare gives no L10 decisive score, so the L5 DS stands in: L10 AA alone would be compared against AA + DS.
+  const longTerm = l10 === null ? null : l10 + (decisive || 0);
   const sources = [];
   if (projection !== null) sources.push({ value: projection, weight: 0.55 });
   if (recent !== null) sources.push({ value: recent, weight: projection !== null ? 0.30 : 0.65 });
@@ -945,17 +1200,140 @@ function buildValvForecast(card, scores, sport) {
     ? spreadInputs.reduce((sum, value) => sum + Math.abs(value - center), 0) / spreadInputs.length
     : Math.abs(center) * 0.1;
   const margin = Math.max(sport === 'FOOTBALL' ? 6 : 8, deviation * 1.15);
-  const reliability = numberOrNull(card.projectionReliability);
-  const level = sources.length >= 3 && reliability !== null && reliability >= 8000 && deviation <= Math.max(8, Math.abs(center) * 0.12)
-    ? 'high'
-    : sources.length >= 2 ? 'medium' : 'low';
-  const labels = { high: 'SOLIDE', medium: 'À SUIVRE', low: 'INDICATIVE' };
-  const inputs = [projection !== null ? `projection Sorare ${format(projection)}` : null, recent !== null ? `forme L5 ${format(recent)}` : null, longTerm !== null ? `tendance L10${sport === 'FOOTBALL' ? ' AA' : ''} ${format(longTerm)}` : null].filter(Boolean).join(' · ');
-  const explanation = `Prévision Valv estimée à partir de ${inputs}. La fourchette n’est pas une garantie de résultat.`;
+  // Confidence from how much the sources agree: half-width of the range relative to the score.
+  const spread = margin / Math.max(Math.abs(center), 1);
+  const level = sources.length >= 2 && spread <= 0.2 ? 'high' : sources.length >= 2 && spread <= 0.4 ? 'medium' : 'low';
+  const labels = { high: 'Fiable', medium: 'Moyen', low: 'Incertain' };
+  const inputs = [projection !== null ? `projection Sorare ${format(projection)}` : null, recent !== null ? `forme L5 ${format(recent)}` : null, longTerm !== null ? `tendance L10 ${format(longTerm)}` : null].filter(Boolean).join(' · ');
+  const explanation = `Score prévu ${format(center)} (fourchette probable ${format(center - margin)}–${format(center + margin)}, fiabilité ${labels[level].toLowerCase()}). Calculé à partir de : ${inputs}. Ce n’est pas une garantie.`;
   const grade = sport === 'FOOTBALL'
     ? center >= 70 ? 'AA' : center >= 55 ? 'A' : center >= 40 ? 'B' : 'C'
     : center >= 40 ? 'AA' : center >= 30 ? 'A' : center >= 20 ? 'B' : 'C';
   return { center, low: center - margin, high: center + margin, level, label: labels[level], grade, explanation: `${explanation} Note ${grade} selon le seuil ${sport === 'FOOTBALL' ? 'football' : 'basket'} appliqué au score central.` };
+}
+
+const FINISH_LABELS = { shiny: 'Shiny', holo: 'Holo', standard: 'Standard' };
+
+// "divination_shiny_base" -> { collection: "Divination", finish: "shiny", label: "Divination Shiny" }.
+// Names without a finish ("classic", "national_series"…) keep a readable label and no finish.
+function parseEdition(name) {
+  if (!name) return null;
+  const words = String(name).toLowerCase().split('_');
+  const index = words.findIndex(word => word in FINISH_LABELS);
+  const pretty = list => list.map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(' ');
+  if (index === -1) return { collection: pretty(words), finish: null, extra: '', label: pretty(words) };
+  const collection = index > 0 ? pretty(words.slice(0, index)) : 'Sorare';
+  const extra = words.slice(index + 1).filter(word => word !== 'base');
+  return { collection, finish: words[index], extra: pretty(extra), label: `${collection} ${FINISH_LABELS[words[index]]}${extra.length ? ` · ${pretty(extra)}` : ''}` };
+}
+
+function editionMarkup(name) {
+  const edition = parseEdition(name);
+  if (!edition) return '';
+  const finish = edition.finish ? `<b class="finish-${edition.finish}">${FINISH_LABELS[edition.finish]}</b>` : '';
+  const title = `Édition ${edition.label} (${name})`;
+  return `<span class="edition-tag" title="${escapeHtml(title)}"><span class="meta-separator">·</span>${finish}<span>${escapeHtml(edition.collection)}${edition.extra ? ` ${escapeHtml(edition.extra)}` : ''}</span></span>`;
+}
+
+// Mini chart of the last 5 finished games, oldest to newest. Bar colour follows the score.
+function recentBarsMarkup(games, sport) {
+  if (!games) return '<span class="l5-bars loading" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>';
+  if (!games.length) return '<span class="l5-bars empty" title="Aucun match terminé récent">—</span>';
+  const football = sport === 'FOOTBALL';
+  const max = football ? 100 : 70;
+  const tone = score => score <= 0 ? 'zero'
+    : football ? score >= 60 ? 'top' : score >= 45 ? 'good' : score >= 30 ? 'mid' : 'low'
+    : score >= 45 ? 'top' : score >= 32 ? 'good' : score >= 20 ? 'mid' : 'low';
+  const bars = [...games].reverse().map(game => {
+    const height = game.score <= 0 ? 3 : Math.max(4, Math.round(Math.min(game.score, max) / max * 22));
+    const day = game.date ? new Date(game.date).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '';
+    const detail = football && game.aa != null ? ` (AA ${format(game.aa)} + DS ${format(game.ds || 0)})` : '';
+    return `<i class="bar-${tone(game.score)}" style="height:${height}px" title="${escapeHtml(day)} : ${format(game.score)}${detail}"></i>`;
+  }).join('');
+  const total = games.map(game => format(game.score)).join(' · ');
+  return `<span class="l5-bars" title="5 derniers matchs (score complet${football ? ' = AA + DS' : ''}) : ${escapeHtml(total)}">${bars}</span>`;
+}
+
+function l5Total(aa, ds) {
+  return aa == null ? null : Number(aa) + (Number(ds) || 0);
+}
+
+// Football "L5" column: L5 AA + L5 DS.
+function l5TotalMarkup(scores) {
+  const total = l5Total(numberOrNull(scores?.l5), numberOrNull(scores?.dsL5));
+  if (total === null) return '—';
+  const tone = total >= 70 ? 'top' : total >= 55 ? 'good' : total >= 40 ? 'mid' : 'low';
+  return `<span class="l5-total tone-${tone}" title="L5 AA ${format(scores.l5)} + L5 DS ${format(scores.dsL5 || 0)}">${format(total)}</span>`;
+}
+
+// MATCH column, stacked like a scoreboard: logos, then 1 / N / 2 odds, then league ranks.
+function matchCellMarkup(card) {
+  const match = card.match;
+  if (!match?.home) return '<span class="match-empty">—</span>';
+  const playerSide = card.matchSide === 'HOME' ? 'home' : card.matchSide === 'AWAY' ? 'away' : null;
+  const logo = team => team?.logo
+    ? `<img src="${escapeHtml(team.logo)}" alt="${escapeHtml(team.name || '')}" title="${escapeHtml(team.name || '')}" loading="lazy" referrerpolicy="no-referrer">`
+    : `<b title="${escapeHtml(team?.name || '')}">${escapeHtml((team?.name || '?').slice(0, 3).toUpperCase())}</b>`;
+  const odd = (value, key, label) => {
+    if (value == null) return '<span class="match-odd">–</span>';
+    const level = value >= 50 ? 'high' : value >= 35 ? 'mid' : 'low';
+    return `<span class="match-odd${playerSide === key ? ` is-player odd-${level}` : ''}" title="${escapeHtml(label)} : ${value} %">${value}%</span>`;
+  };
+  const rank = team => team?.rank ? `${team.rank}${team.rank === 1 ? 'er' : 'e'}` : '';
+  const hasOdds = match.homeWin != null || match.awayWin != null;
+  return `<span class="match-board">`
+    + `<span class="match-logo${playerSide === 'home' ? ' is-player' : ''}">${logo(match.home)}</span><span class="match-sep">${hasOdds ? '-' : 'vs'}</span><span class="match-logo${playerSide === 'away' ? ' is-player' : ''}">${logo(match.away)}</span>`
+    + (hasOdds ? `${odd(match.homeWin, 'home', `Victoire ${match.home.name || 'domicile'}`)}${odd(match.draw, 'draw', 'Match nul')}${odd(match.awayWin, 'away', `Victoire ${match.away?.name || 'extérieur'}`)}` : '')
+    + (match.home.rank || match.away?.rank ? `<small>${rank(match.home)}</small><small></small><small>${rank(match.away)}</small>` : '')
+    + '</span>';
+}
+
+// Line under the player name: kickoff, plus clean sheet / 3 goals odds of the player's team.
+function matchMetaMarkup(card) {
+  const side = card.matchSide === 'HOME' ? 'home' : card.matchSide === 'AWAY' ? 'away' : null;
+  const team = side ? card.match?.[side] : null;
+  const parts = [];
+  if (card.matchDate) parts.push(`<span class="match-when">${escapeHtml(formatMatchBadge(card.matchDate))}</span>`);
+  if (team?.cleanSheet != null) parts.push(`<span class="match-chip" title="Probabilité de clean sheet pour l’équipe du joueur">CS ${team.cleanSheet}%</span>`);
+  if (team?.threeGoals != null) parts.push(`<span class="match-chip" title="Probabilité que l’équipe du joueur marque 3 buts ou plus">3B ${team.threeGoals}%</span>`);
+  return `<span class="player-next-game match-meta">${parts.join('')}</span>`;
+}
+
+const MAX_TEAM_STARS = 16;
+const CAPTAIN_BONUS = 1.5;
+const PRED_HALF_WINDOW = 5;
+
+function isCommon(rarity) {
+  return String(rarity || '').toLowerCase() === 'common';
+}
+
+// Card bonus from the edition name. Standard (and unknown) editions give no bonus.
+// Four Suits = "<collection>_shiny_variant_1" (checked on a Divination card picture).
+function cardBonus(name) {
+  const edition = parseEdition(name);
+  const raw = String(name || '').toLowerCase();
+  if (/legend/.test(raw)) return { percent: 30, label: 'Légendaire' };
+  if (!edition?.finish) return null;
+  if (edition.finish === 'shiny' && /variant_1/.test(raw)) return { percent: 15, label: 'Shiny Four Suits' };
+  if (edition.finish === 'holo') return { percent: 10, label: 'Holo' };
+  if (edition.finish === 'shiny') return { percent: 5, label: 'Shiny' };
+  return null;
+}
+
+function bonusMarkup(name) {
+  const bonus = cardBonus(name);
+  if (!bonus) return '';
+  const edition = parseEdition(name);
+  const title = `Bonus de carte +${bonus.percent} % · ${bonus.label}${edition ? ` (${edition.collection})` : ''}`;
+  return `<span class="card-bonus bonus-${bonus.percent}" title="${escapeHtml(title)}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 9.6 6l4.6.2-3.6 2.9 1.3 4.5L8 11l-3.9 2.6 1.3-4.5L1.8 6.2 6.4 6Z" fill="currentColor"/></svg>${bonus.percent}%</span>`;
+}
+
+function rarityClass(rarity) {
+  return `rarity-${String(rarity || 'none').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+}
+
+function rarityLabel(rarity) {
+  return String(rarity || '').replace(/_/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
 }
 
 function numberOrNull(value) {
@@ -1012,6 +1390,7 @@ function compareCards(a, b, sort, state) {
   if (sort.startsWith('l10aa-')) return compareNumber(getScore(a, 'l10Aa'), getScore(b, 'l10Aa'), direction) || nameCompare;
   if (sort.startsWith('l10-')) return compareNumber(getScore(a, 'l10'), getScore(b, 'l10'), direction) || nameCompare;
   if (sort.startsWith('ds-')) return compareNumber(getScore(a, 'dsL5'), getScore(b, 'dsL5'), direction) || nameCompare;
+  if (sort.startsWith('l5total-')) return compareNumber(l5Total(getScore(a, 'l5'), getScore(a, 'dsL5')), l5Total(getScore(b, 'l5'), getScore(b, 'dsL5')), direction) || nameCompare;
   if (sort.startsWith('l5-')) return compareNumber(getScore(a, 'l5'), getScore(b, 'l5'), direction) || nameCompare;
   return compareNumber(getScore(a, 'l5'), getScore(b, 'l5'), -1) || nameCompare;
 }
@@ -1021,6 +1400,7 @@ function sortColumn(sort) {
   if (sort.startsWith('position-')) return 'position';
   if (sort.startsWith('stars-')) return 'stars';
   if (sort.startsWith('projection-')) return 'projection';
+  if (sort.startsWith('l5total-')) return 'l5total';
   if (sort.startsWith('l5-')) return 'l5';
   if (sort.startsWith('l10aa-')) return 'l10Aa';
   if (sort.startsWith('ds-') || sort.startsWith('l10-')) return 'secondary';
@@ -1099,3 +1479,88 @@ function formatMatchBadge(value) {
 function escapeHtml(value = '') {
   return String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
 }
+
+// Cartes qui tournent : survol = petit tour, clic/tap = grosse rotation, glisser = on les fait tourner à la main (avec élan).
+function makeSpinnable(element, apply, snap) {
+  let angle = 0; let velocity = 0; let dragging = false; let lastX = 0; let lastTime = 0; let moved = 0; let frame = 0;
+  const tick = () => {
+    if (!dragging) {
+      velocity *= 0.965;
+      angle += velocity;
+      if (Math.abs(velocity) < 0.6) {
+        velocity = 0;
+        const target = Math.round(angle / snap) * snap;
+        angle += (target - angle) * 0.14;
+        if (Math.abs(target - angle) < 0.4) {
+          angle = target; apply(angle); element.classList.remove('is-spinning'); frame = 0; return;
+        }
+      }
+    }
+    apply(angle);
+    frame = requestAnimationFrame(tick);
+  };
+  const run = () => { element.classList.add('is-spinning'); if (!frame) frame = requestAnimationFrame(tick); };
+  element.addEventListener('pointerdown', event => {
+    dragging = true; moved = 0; velocity = 0; lastX = event.clientX; lastTime = performance.now();
+    element.setPointerCapture(event.pointerId); run(); event.preventDefault();
+  });
+  element.addEventListener('pointermove', event => {
+    if (!dragging) return;
+    const now = performance.now(); const dx = event.clientX - lastX;
+    angle += dx * 1.4; velocity = (dx * 1.4) / Math.max(8, now - lastTime) * 16;
+    moved += Math.abs(dx); lastX = event.clientX; lastTime = now;
+  });
+  const release = () => {
+    if (!dragging) return;
+    dragging = false;
+    if (moved < 5) velocity = (velocity < 0 ? -1 : 1) * 30;
+    run();
+  };
+  element.addEventListener('pointerup', release);
+  element.addEventListener('pointercancel', release);
+  element.addEventListener('pointerenter', event => {
+    if (event.pointerType === 'mouse' && !dragging && Math.abs(velocity) < 2) { velocity += 13; run(); }
+  });
+}
+
+
+// Accueil : parallaxe + inclinaison 3D + rotation au toucher.
+(function setupLandingCards() {
+  const stage = document.querySelector('.lp-stage');
+  if (!stage) return;
+  const landing = document.querySelector('#login-view');
+  landing.addEventListener('pointermove', event => {
+    const box = stage.getBoundingClientRect();
+    const px = ((event.clientX - box.left) / box.width - 0.5) * 2;
+    const py = ((event.clientY - box.top) / box.height - 0.5) * 2;
+    stage.style.setProperty('--px', Math.max(-1.5, Math.min(1.5, px)).toFixed(3));
+    stage.style.setProperty('--py', Math.max(-1.5, Math.min(1.5, py)).toFixed(3));
+  });
+  landing.addEventListener('pointerleave', () => {
+    stage.style.setProperty('--px', '0');
+    stage.style.setProperty('--py', '0');
+  });
+  stage.querySelectorAll('.lp-card').forEach(card => {
+    card.addEventListener('pointermove', event => {
+      const box = card.getBoundingClientRect();
+      const x = (event.clientX - box.left) / box.width;
+      const y = (event.clientY - box.top) / box.height;
+      card.style.setProperty('--ry', `${((x - 0.5) * 30).toFixed(1)}deg`);
+      card.style.setProperty('--rx', `${((0.5 - y) * 30).toFixed(1)}deg`);
+      card.style.setProperty('--mx', `${(x * 100).toFixed(0)}%`);
+      card.style.setProperty('--my', `${(y * 100).toFixed(0)}%`);
+    });
+    card.addEventListener('pointerleave', () => {
+      card.style.setProperty('--rx', '0deg');
+      card.style.setProperty('--ry', '0deg');
+    });
+    makeSpinnable(card, angle => card.style.setProperty('--spin', `${angle.toFixed(1)}deg`), 180);
+  });
+})();
+
+// Écran de chargement : les cartes en orbite tournent aussi quand on les touche.
+(function setupLoadingCards() {
+  document.querySelectorAll('.ld-card').forEach(card => {
+    makeSpinnable(card, angle => { card.style.rotate = `y ${angle.toFixed(1)}deg`; }, 360);
+  });
+})();
