@@ -9,6 +9,9 @@ const host = process.env.HOST || (production ? '0.0.0.0' : '127.0.0.1');
 const port = Number(process.env.PORT || 3210);
 const redirectUri = process.env.SORARE_REDIRECT_URI || `http://localhost:${port}/callback`;
 const secureCookies = redirectUri.startsWith('https://');
+// Domaine officiel du site (celui de l'adresse de retour Sorare). En ligne, on y renvoie les visiteurs arrivés par une autre adresse (ex. xxx.onrender.com).
+const canonicalHost = new URL(redirectUri).host;
+const redirectToCanonical = production && !/^(localhost|127\.0\.0\.1)(:|$)/.test(canonicalHost);
 const clientId = process.env.SORARE_CLIENT_ID;
 const clientSecret = process.env.SORARE_CLIENT_SECRET;
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), 'public');
@@ -408,6 +411,10 @@ async function handleApi(req, res, url) {
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
+  if (redirectToCanonical && req.method === 'GET' && req.headers.host && req.headers.host !== canonicalHost) {
+    res.writeHead(301, { location: `https://${canonicalHost}${url.pathname}${url.search}`, 'cache-control': 'no-store' });
+    return res.end();
+  }
   if (url.pathname.startsWith('/api/')) return handleApi(req, res, url);
 
   if (req.method !== 'GET') return sendPage(res, 405, 'Méthode refusée');
