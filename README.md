@@ -33,9 +33,23 @@ Garde cette fenêtre PowerShell ouverte. Dans ton navigateur, ouvre [http://loca
 
 La galerie se charge par pages (50 cartes, réduites automatiquement si Sorare refuse une requête trop lourde). Sélectionne une carte pour ouvrir sa fiche, clique sur **+** ou glisse-la sur le terrain pour l’ajouter à l’équipe. Le losange ajoute un joueur aux **Suivis**. La composition et les suivis restent dans le navigateur et ne sont jamais envoyés à Sorare.
 
-Pour arrêter le site, fais `Ctrl+C` dans la fenêtre PowerShell. Le jeton OAuth reste en mémoire pendant que le site tourne; il n'est ni affiché, ni écrit sur le disque, ni envoyé au navigateur. Fermer le serveur efface ce jeton. Le site ne fait aucune action d'achat, de vente ou de composition.
+Pour arrêter le site, fais `Ctrl+C` dans la fenêtre PowerShell. Le site ne fait aucune action d'achat, de vente ou de composition.
 
-**Sécurité :** ne mets jamais ton Client Secret ni un jeton Sorare dans le code, dans un commit ou dans un chat. Le serveur actuel garde un seul jeton pour tout le serveur : il est fait pour un usage personnel en local, pas pour être mis en ligne tel quel.
+## Sessions et sécurité
+
+- Chaque navigateur a sa propre session : un cookie `HttpOnly` qui contient seulement un identifiant aléatoire. Le jeton Sorare reste en mémoire sur le serveur; il n'est jamais envoyé au navigateur ni écrit sur le disque.
+- Une session expire après 12 h d’inactivité. **Déconnecter** la supprime tout de suite. Redémarrer le serveur efface toutes les sessions.
+- La connexion OAuth est protégée par un `state` aléatoire propre à chaque navigateur.
+- Les caches partagés ne contiennent que des données publiques de joueurs (scores, moyennes, calendrier). Ils sont vidés toutes les 15 minutes.
+- Ne mets jamais ton Client Secret ni un jeton Sorare dans le code, dans un commit ou dans un chat.
+
+## Mettre en ligne (Render)
+
+1. Sur Render : **New → Web Service**, choisis le dépôt GitHub. Commande de démarrage : `npm start`.
+2. Dans **Environment**, ajoute les variables de `.env.example` avec tes vraies valeurs (`SORARE_CLIENT_ID`, `SORARE_CLIENT_SECRET`, `SORARE_REDIRECT_URI`, `NODE_ENV=production`).
+3. Dans ton application OAuth Sorare, ajoute l’adresse de retour en ligne, par exemple `https://ton-site.onrender.com/callback`.
+
+En production (`NODE_ENV=production` ou sur Render), le serveur écoute sur toutes les adresses. Si l’adresse de retour est en `https://`, les cookies sont marqués `Secure`.
 
 ## Ajouter une nouveauté à venir
 

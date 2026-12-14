@@ -1,0 +1,13 @@
+{
+  "name": "sorarevalv",
+  "version": "1.0.0",
+  "description": "SorareValv — outil de scouting Sorare en lecture seule, par Skize",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node site.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

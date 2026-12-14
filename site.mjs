@@ -4,19 +4,70 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const host = '127.0.0.1';
+const production = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
+const host = process.env.HOST || (production ? '0.0.0.0' : '127.0.0.1');
 const port = Number(process.env.PORT || 3210);
 const redirectUri = process.env.SORARE_REDIRECT_URI || `http://localhost:${port}/callback`;
+const secureCookies = redirectUri.startsWith('https://');
 const clientId = process.env.SORARE_CLIENT_ID;
 const clientSecret = process.env.SORARE_CLIENT_SECRET;
 const publicDir = join(dirname(fileURLToPath(import.meta.url)), 'public');
 
-let pendingState = null;
-let accessToken = null;
+// Une session par navigateur : le jeton Sorare reste sur le serveur, le navigateur n'a qu'un identifiant aléatoire.
+const SESSION_COOKIE = secureCookies ? '__Host-sv_session' : 'sv_session';
+const STATE_COOKIE = secureCookies ? '__Host-sv_state' : 'sv_state';
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const MAX_SESSIONS = 5000;
+const sessions = new Map();
 const scoreCache = new Map();
 const summaryCache = new Map();
 const scheduleCache = new Map();
 const recentCache = new Map();
+
+// Les caches ne contiennent que des données publiques de joueurs (scores, moyennes, calendrier), partagées entre visiteurs.
+// On les vide régulièrement pour garder des données fraîches et une mémoire bornée.
+setInterval(() => {
+  for (const cache of [scoreCache, summaryCache, scheduleCache, recentCache]) cache.clear();
+  const now = Date.now();
+  for (const [id, session] of sessions) if (now - session.lastSeen > SESSION_TTL_MS) sessions.delete(id);
+}, 15 * 60 * 1000).unref();
+
+function parseCookies(req) {
+  const cookies = {};
+  for (const part of (req.headers.cookie || '').split(';')) {
+    const index = part.indexOf('=');
+    if (index > 0) cookies[part.slice(0, index).trim()] = decodeURIComponent(part.slice(index + 1).trim());
+  }
+  return cookies;
+}
+
+function cookie(name, value, maxAgeSeconds) {
+  return `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSeconds}${secureCookies ? '; Secure' : ''}`;
+}
+
+function currentSession(req) {
+  const id = parseCookies(req)[SESSION_COOKIE];
+  if (!id || !/^[a-f0-9]{64}$/.test(id)) return null;
+  const session = sessions.get(id);
+  if (!session) return null;
+  if (Date.now() - session.lastSeen > SESSION_TTL_MS) { sessions.delete(id); return null; }
+  session.lastSeen = Date.now();
+  return { id, ...session, ref: session };
+}
+
+function createSession(token) {
+  if (sessions.size >= MAX_SESSIONS) {
+    const oldest = [...sessions.entries()].sort((a, b) => a[1].lastSeen - b[1].lastSeen)[0];
+    if (oldest) sessions.delete(oldest[0]);
+  }
+  const id = randomBytes(32).toString('hex');
+  sessions.set(id, { token, lastSeen: Date.now() });
+  return id;
+}
+
+function safeEqual(a, b) {
+  return typeof a === 'string' && typeof b === 'string' && a.length === b.length && a.length > 0 && timingSafeEqual(Buffer.from(a), Buffer.from(b));
+}
 
 const SCORE_QUERY = `query RecentPlayerScores($slug:String!,$first:Int!,$after:String){anyPlayer(slug:$slug){__typename slug displayName scores:allPlayerGameScores(first:$first,after:$after){edges{cursor node{__typename score scoreStatus anyGame{id date homeTeam{name} awayTeam{name}} ... on PlayerGameScore{allAroundScore decisiveScore{totalScore}} ... on BasketballPlayerGameScore{detailedScore{stat totalScore}}}} pageInfo{endCursor hasNextPage}}}}`;
 const SUMMARY_QUERY = `query PlayerSummary($slug:String!){anyPlayer(slug:$slug){aaL5:averageScore(type:LAST_FIVE_AVERAGE_ALL_AROUND_SCORE) aaL10:averageScore(type:LAST_TEN_PLAYED_AVERAGE_ALL_AROUND_SCORE) dsL5:averageScore(type:LAST_FIVE_AVERAGE_DECISIVE_SCORE) nbaL5:averageScore(type:LAST_FIVE_SO5_AVERAGE_SCORE) l10:averageScore(type:LAST_TEN_PLAYED_SO5_AVERAGE_SCORE)}}`;
@@ -24,24 +75,26 @@ const SCHEDULE_QUERY = `query PlayerSchedule($slug:String!,$first:Int!){anyPlaye
 const FOOTBALL_GALLERY_QUERY = `query MyCards($sport:Sport!,$first:Int!,$after:String){currentUser{cards(first:$first,sport:$sport,after:$after){totalCount nodes{slug displayRarity cardEditionName gameplayTier gameplayTierStars anyPositions pictureUrl(derivative:"tinified") anyPlayer{slug displayName avatarPictureUrl activeClub{slug} aaL5:averageScore(type:LAST_FIVE_AVERAGE_ALL_AROUND_SCORE) aaL10:averageScore(type:LAST_TEN_PLAYED_AVERAGE_ALL_AROUND_SCORE) dsL5:averageScore(type:LAST_FIVE_AVERAGE_DECISIVE_SCORE) nextClassicFixtureProjectedScore nextClassicFixtureProjectedGrade{grade reliabilityBasisPoints} nextDailyFixtureProjectedScore nextDailyFixtureProjectedGrade{grade reliabilityBasisPoints} nextGame{date homeTeam{name slug pictureUrl ... on Club{domesticLeagueRanking}} awayTeam{name slug pictureUrl ... on Club{domesticLeagueRanking}} ... on Game{homeStats{... on FootballTeamGameStats{winOddsBasisPoints drawOddsBasisPoints loseOddsBasisPoints cleanSheetOdds threeGoalsOdds}} awayStats{... on FootballTeamGameStats{winOddsBasisPoints drawOddsBasisPoints loseOddsBasisPoints cleanSheetOdds threeGoalsOdds}}}}}} pageInfo{endCursor hasNextPage}}}}`;
 const NBA_GALLERY_QUERY = `query MyCards($sport:Sport!,$first:Int!,$after:String){currentUser{cards(first:$first,sport:$sport,after:$after){totalCount nodes{slug displayRarity cardEditionName gameplayTier gameplayTierStars anyPositions pictureUrl(derivative:"tinified") anyPlayer{slug displayName avatarPictureUrl activeClub{slug} nbaL5:averageScore(type:LAST_FIVE_SO5_AVERAGE_SCORE) l10:averageScore(type:LAST_TEN_PLAYED_SO5_AVERAGE_SCORE) nextClassicFixtureProjectedScore nextClassicFixtureProjectedGrade{grade reliabilityBasisPoints} nextDailyFixtureProjectedScore nextDailyFixtureProjectedGrade{grade reliabilityBasisPoints} nextGame{date homeTeam{name slug pictureUrl} awayTeam{name slug pictureUrl}}}} pageInfo{endCursor hasNextPage}}}}`;
 
+const SECURITY_HEADERS = { 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'same-origin' };
+
 function sendJson(res, status, value) {
-  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+  res.writeHead(status, { ...SECURITY_HEADERS, 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
   res.end(JSON.stringify(value));
 }
 
 function sendPage(res, status, content, type = 'text/html; charset=utf-8') {
-  res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' });
+  res.writeHead(status, { ...SECURITY_HEADERS, 'content-type': type, 'cache-control': 'no-store' });
   res.end(content);
 }
 
-async function graphql(query, variables) {
-  if (!accessToken) throw new Error('not_connected');
+async function graphql(token, query, variables) {
+  if (!token) throw new Error('not_connected');
   let lastError;
   for (let attempt = 0; attempt < 4; attempt++) {
     try {
       const response = await fetch('https://api.sorare.com/graphql', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${accessToken}` },
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
         body: JSON.stringify({ query, variables })
       });
       const body = await response.json().catch(() => ({}));
@@ -68,12 +121,12 @@ async function graphql(query, variables) {
   throw lastError || new Error('sorare_api_error');
 }
 
-async function readScores(player, sport) {
+async function readScores(token, player, sport) {
   let after;
   const records = [];
   let calls = 0;
   while (records.filter(row => row.scoreStatus === 'FINAL').length < 20 && calls < 16) {
-    const data = await graphql(SCORE_QUERY, { slug: player, first: 5, after });
+    const data = await graphql(token, SCORE_QUERY, { slug: player, first: 5, after });
     calls++;
     const result = data.anyPlayer;
     if (!result) throw new Error('player_not_found');
@@ -168,10 +221,10 @@ function matchDetails(game) {
 // Gallery page size: Sorare caps query "complexity", so a page is halved (down to 10) when it is too heavy.
 const galleryPageSize = { FOOTBALL: 50, NBA: 50 };
 
-async function galleryPage(sport, after) {
+async function galleryPage(token, sport, after) {
   const query = sport === 'FOOTBALL' ? FOOTBALL_GALLERY_QUERY : NBA_GALLERY_QUERY;
   while (true) {
-    try { return await graphql(query, { sport, first: galleryPageSize[sport], after }); }
+    try { return await graphql(token, query, { sport, first: galleryPageSize[sport], after }); }
     catch (error) {
       if (!/complexity/i.test(error.message) || galleryPageSize[sport] <= 10) throw error;
       galleryPageSize[sport] = Math.max(10, Math.floor(galleryPageSize[sport] / 2));
@@ -181,7 +234,9 @@ async function galleryPage(sport, after) {
 }
 
 async function handleApi(req, res, url) {
-  if (!accessToken) return sendJson(res, 401, { error: 'not_connected' });
+  const session = currentSession(req);
+  if (!session) return sendJson(res, 401, { error: 'not_connected' });
+  const token = session.token;
   if (url.pathname === '/api/session') return sendJson(res, 200, { connected: true });
 
   if (url.pathname === '/api/cards') {
@@ -189,7 +244,7 @@ async function handleApi(req, res, url) {
     if (!['FOOTBALL', 'NBA'].includes(sport)) return sendJson(res, 400, { error: 'sport_invalid' });
     const after = url.searchParams.get('after') || null;
     try {
-      const data = await galleryPage(sport, after);
+      const data = await galleryPage(token, sport, after);
       const connection = data.currentUser?.cards;
       if (!connection) throw new Error('gallery_unavailable');
       return sendJson(res, 200, {
@@ -247,7 +302,7 @@ async function handleApi(req, res, url) {
         const nodes = [];
         let after;
         for (let call = 0; call < 2 && nodes.filter(row => row.scoreStatus === 'FINAL').length < 5; call++) {
-          const data = await graphql(SCORE_QUERY, { slug, first: 5, after });
+          const data = await graphql(token, SCORE_QUERY, { slug, first: 5, after });
           const scores = data.anyPlayer?.scores;
           nodes.push(...(scores?.edges || []).map(edge => edge.node));
           if (!scores?.pageInfo?.hasNextPage) break;
@@ -280,7 +335,7 @@ async function handleApi(req, res, url) {
     }
     const cacheKey = `${sport}:${slug}`;
     if (!summaryCache.has(cacheKey)) {
-      summaryCache.set(cacheKey, graphql(SUMMARY_QUERY, { slug }).then(data => data.anyPlayer || null).catch(() => null));
+      summaryCache.set(cacheKey, graphql(token, SUMMARY_QUERY, { slug }).then(data => data.anyPlayer || null).catch(() => null));
     }
     const summary = await summaryCache.get(cacheKey);
     if (!summary) {
@@ -303,7 +358,7 @@ async function handleApi(req, res, url) {
     }
     const cacheKey = `${sport}:${slug}`;
     if (!scoreCache.has(cacheKey)) {
-      scoreCache.set(cacheKey, readScores(slug, sport).catch(() => null));
+      scoreCache.set(cacheKey, readScores(token, slug, sport).catch(() => null));
     }
     const scores = await scoreCache.get(cacheKey);
     if (!scores) {
@@ -321,7 +376,7 @@ async function handleApi(req, res, url) {
     }
     const cacheKey = `${sport}:${slug}`;
     if (!scheduleCache.has(cacheKey)) {
-      scheduleCache.set(cacheKey, graphql(SCHEDULE_QUERY, { slug, first: 30 }).then(data => data.anyPlayer?.anyFutureGames?.nodes || null).catch(() => null));
+      scheduleCache.set(cacheKey, graphql(token, SCHEDULE_QUERY, { slug, first: 30 }).then(data => data.anyPlayer?.anyFutureGames?.nodes || null).catch(() => null));
     }
     const games = await scheduleCache.get(cacheKey);
     if (!games) {
@@ -344,11 +399,8 @@ async function handleApi(req, res, url) {
   }
 
   if (url.pathname === '/api/logout' && req.method === 'POST') {
-    accessToken = null;
-    scoreCache.clear();
-    summaryCache.clear();
-    scheduleCache.clear();
-    recentCache.clear();
+    sessions.delete(session.id);
+    res.setHeader('set-cookie', cookie(SESSION_COOKIE, '', 0));
     return sendJson(res, 200, { connected: false });
   }
   return sendJson(res, 404, { error: 'not_found' });
@@ -361,23 +413,24 @@ const server = createServer(async (req, res) => {
   if (req.method !== 'GET') return sendPage(res, 405, 'Méthode refusée');
   if (url.pathname === '/login') {
     if (!clientId || !clientSecret) return sendPage(res, 500, 'Configuration Sorare manquante. Ferme cette fenêtre, configure les variables dans PowerShell puis relance le site.');
-    pendingState = randomBytes(32).toString('hex');
+    const state = randomBytes(32).toString('hex');
     const auth = new URL('https://sorare.com/oauth/authorize');
     auth.searchParams.set('client_id', clientId);
     auth.searchParams.set('redirect_uri', redirectUri);
     auth.searchParams.set('response_type', 'code');
     auth.searchParams.set('scope', '');
-    auth.searchParams.set('state', pendingState);
-    res.writeHead(302, { location: auth.toString(), 'cache-control': 'no-store' });
+    auth.searchParams.set('state', state);
+    res.writeHead(302, { location: auth.toString(), 'cache-control': 'no-store', 'set-cookie': cookie(STATE_COOKIE, state, 600) });
     return res.end();
   }
 
   if (url.pathname === '/callback') {
     const returnedState = url.searchParams.get('state') || '';
-    if (!pendingState || returnedState.length !== pendingState.length || !timingSafeEqual(Buffer.from(returnedState), Buffer.from(pendingState))) {
-      return sendPage(res, 400, 'La vérification de sécurité a échoué. Recommence la connexion au site.');
+    const expectedState = parseCookies(req)[STATE_COOKIE];
+    res.setHeader('set-cookie', cookie(STATE_COOKIE, '', 0));
+    if (!safeEqual(returnedState, expectedState)) {
+      return sendPage(res, 400, 'La vérification de sécurité a échoué. Recommence la connexion au site. <a href="/">Retour</a>');
     }
-    pendingState = null;
     if (url.searchParams.get('error')) return sendPage(res, 400, 'Connexion Sorare annulée. Aucune carte n’a été lue. <a href="/">Réessayer</a>');
     const code = url.searchParams.get('code');
     if (!code) return sendPage(res, 400, 'Sorare n’a pas renvoyé le code de connexion. <a href="/">Réessayer</a>');
@@ -389,11 +442,10 @@ const server = createServer(async (req, res) => {
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.access_token) throw new Error('oauth_failed');
-      accessToken = result.access_token;
-      res.writeHead(302, { location: '/', 'cache-control': 'no-store' });
+      const sessionId = createSession(result.access_token);
+      res.writeHead(302, { location: '/', 'cache-control': 'no-store', 'set-cookie': [cookie(STATE_COOKIE, '', 0), cookie(SESSION_COOKIE, sessionId, SESSION_TTL_MS / 1000)] });
       return res.end();
     } catch {
-      accessToken = null;
       return sendPage(res, 502, 'Connexion Sorare impossible. Vérifie le Client ID, le secret et l’URL de retour enregistrée dans Sorare. <a href="/">Réessayer</a>');
     }
   }
@@ -414,7 +466,7 @@ const server = createServer(async (req, res) => {
   if (url.pathname === '/') {
     try {
       let page = await readFile(join(publicDir, 'index.html'), 'utf8');
-      page = page.replace('<!-- CONNECTION_STATE -->', accessToken
+      page = page.replace('<!-- CONNECTION_STATE -->', currentSession(req)
         ? '<span id="server-session" data-connected="true"></span>'
         : '<span id="server-session" data-connected="false"></span>');
       return sendPage(res, 200, page);
@@ -425,4 +477,4 @@ const server = createServer(async (req, res) => {
   return sendPage(res, 404, 'Page introuvable');
 });
 
-server.listen(port, host, () => console.log(`SorareValv prêt sur http://localhost:${port}`));
+server.listen(port, host, () => console.log(production ? `SorareValv en ligne (port ${port})` : `SorareValv prêt sur http://localhost:${port}`));
