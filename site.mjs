@@ -462,6 +462,8 @@ const server = createServer(async (req, res) => {
     '/styles.css': ['styles.css', 'text/css; charset=utf-8'],
     '/builder.css': ['builder.css', 'text/css; charset=utf-8'],
     '/polish.css': ['polish.css', 'text/css; charset=utf-8'],
+    '/noel.css': ['noel.css', 'text/css; charset=utf-8'],
+    '/noel.js': ['noel.js', 'text/javascript; charset=utf-8'],
     '/SorareValv-logo.png': ['SorareValv-logo.png', 'image/png']
   };
   if (staticFiles[url.pathname]) {

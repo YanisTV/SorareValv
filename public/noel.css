@@ -1,0 +1,88 @@
+/* SorareValv — thème de Noël (actif seulement avec html.noel, voir noel.js). */
+
+/* Ambiance : halos rouge et vert en plus de l'or */
+html.noel body {
+  background:
+    radial-gradient(1000px 520px at 10% -8%, #ffd43b10, transparent 62%),
+    radial-gradient(900px 620px at 100% 0%, #e6394616, transparent 60%),
+    radial-gradient(900px 600px at 50% 110%, #1fa36a12, transparent 60%),
+    var(--bg);
+  background-attachment: fixed;
+}
+html.noel .lp-blob-1 { background: #ffd43b2a; }
+html.noel .lp-blob-2 { background: #e639462b; }
+html.noel .lp-blob-3 { background: #1fa36a24; }
+
+/* Titre : dégradé or, rouge et vert */
+html.noel .lp-shine {
+  background-image: linear-gradient(100deg, #ffd43b 0%, #fff3bf 22%, #ff5a5f 45%, #ffd43b 62%, #6fe3a5 82%, #ffd43b 100%);
+}
+html.noel .lp-badge { border-color: #ff5a5f66; background: linear-gradient(90deg, #e6394622, #1fa36a1c); color: #ffe7a0; }
+html.noel .lp-cta { box-shadow: 0 12px 34px #ffd43b44, 0 0 0 3px #e6394633; }
+
+/* Badge « Joyeux Noël » */
+.noel-chip { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border: 1px solid #ff5a5f66; border-radius: 999px; background: linear-gradient(90deg, #e6394626, #1fa36a22); color: #ffd9d9; font: 700 11px var(--mono); letter-spacing: .08em; white-space: nowrap; }
+
+/* Bonnet sur le logo */
+.noel-hat-red { fill: #e63946; }
+.noel-hat-shade { fill: #b51f2d; }
+.noel-hat-fur { fill: #fff; filter: drop-shadow(0 1px 1px #0006); }
+.sv-mark:has(.noel-hat) { overflow: visible; }
+
+/* Neige sur le haut des cartes de l'accueil et du chargement */
+html.noel .lp-card-in::after,
+html.noel .ld-card::after {
+  content: ""; position: absolute; left: -3px; right: -3px; top: -6px; height: 13px; z-index: 3; pointer-events: none;
+  border-radius: 9px 9px 7px 7px;
+  background:
+    radial-gradient(circle at 14% 100%, #fff 0 5px, transparent 5.5px),
+    radial-gradient(circle at 38% 100%, #fff 0 6px, transparent 6.5px),
+    radial-gradient(circle at 63% 100%, #fff 0 4.5px, transparent 5px),
+    radial-gradient(circle at 86% 100%, #fff 0 6px, transparent 6.5px),
+    linear-gradient(#fff, #e9f2ff);
+  background-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 8px;
+  background-repeat: no-repeat;
+  box-shadow: 0 3px 6px #0004;
+  transform: translateZ(2px);
+}
+html.noel .ld-card { position: relative; }
+
+/* Guirlande lumineuse en haut de page */
+.noel-lights {
+  position: absolute; top: 0; left: 0; right: 0; height: 26px; z-index: 40; pointer-events: none; overflow: hidden;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='46' height='14'%3E%3Cpath d='M0 2 Q23 16 46 2' fill='none' stroke='%23384030' stroke-width='1.6'/%3E%3C/svg%3E") repeat-x 0 0;
+}
+.noel-lights i {
+  position: absolute; top: 8px; width: 7px; height: 11px; margin-left: -3.5px; border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%;
+  background: var(--c, #ffd43b); box-shadow: 0 0 10px 2px var(--c, #ffd43b);
+  animation: noelTwinkle 1.8s ease-in-out infinite alternate;
+}
+.noel-lights i::before { content: ""; position: absolute; top: -3px; left: 1.5px; width: 4px; height: 4px; border-radius: 1px; background: #4a5040; }
+.noel-lights i:nth-child(4n + 1) { --c: #ff4d5a; }
+.noel-lights i:nth-child(4n + 2) { --c: #ffd43b; }
+.noel-lights i:nth-child(4n + 3) { --c: #4fe39a; }
+.noel-lights i:nth-child(4n + 4) { --c: #6fb4ff; }
+@keyframes noelTwinkle { from { opacity: 1; } to { opacity: .35; box-shadow: 0 0 3px 0 var(--c, #ffd43b); } }
+
+/* Laisse la place à la guirlande au-dessus des barres */
+html.noel .lp-nav { padding-top: 34px; }
+html.noel .topbar { margin-top: 18px; }
+
+/* Neige qui tombe */
+.noel-snow { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 45; pointer-events: none; }
+
+/* Bouton neige */
+.noel-toggle {
+  position: fixed; left: 16px; bottom: 16px; z-index: 50; width: 40px; height: 40px; border-radius: 50%;
+  display: grid; place-items: center; border: 1px solid #ffffff2e; background: #17181dd9; color: #dff1ff;
+  font-size: 18px; line-height: 1; cursor: pointer; box-shadow: 0 8px 24px #0007; backdrop-filter: blur(6px);
+  transition: transform .2s, opacity .2s;
+}
+.noel-toggle:hover { transform: rotate(60deg) scale(1.08); }
+.noel-toggle.is-off { opacity: .45; }
+
+@media (max-width: 700px) {
+  .noel-chip { padding: 5px 9px; font-size: 10px; }
+  html.noel .topbar { margin-top: 14px; }
+  .noel-toggle { width: 36px; height: 36px; font-size: 16px; left: 12px; bottom: 12px; }
+}
