@@ -10,7 +10,7 @@ if (isConnected) startApp();
 
 function startApp() {
   const createFootballTeam = () => ({ slots: { GK: null, DF: null, MD: null, FW: null, EXTRA: null }, mvp: null, captain: null });
-  const createNbaTeam = () => ({ slots: { P1: null, P2: null, P3: null, P4: null, P5: null }, mvp: null });
+  const createNbaTeam = () => ({ slots: { P1: null, P2: null, P3: null, P4: null, P5: null } });
   const state = {
     sport: 'FOOTBALL',
     cards: [],
@@ -159,12 +159,7 @@ function startApp() {
   document.querySelector('#reco-open').addEventListener('click', () => openRecommendation());
   document.querySelector('#reco-close').addEventListener('click', () => { document.querySelector('#reco-panel').hidden = true; });
   document.querySelector('#reco-day').addEventListener('change', () => renderRecommendation());
-  document.querySelector('#reco-cap').addEventListener('change', event => {
-    try { localStorage.setItem('sorarevalv-reco-cap', event.target.checked ? '1' : '0'); } catch {}
-    renderRecommendation();
-  });
   document.querySelector('#reco-apply').addEventListener('click', () => applyRecommendation());
-  try { document.querySelector('#reco-cap').checked = localStorage.getItem('sorarevalv-reco-cap') !== '0'; } catch {}
   document.querySelector('#sort-select').addEventListener('change', event => {
     state.sort = event.target.value;
     state.loadAllSummariesForSort = isMetricSort(state.sort);
@@ -280,12 +275,9 @@ function startApp() {
     document.querySelectorAll('.l10-aa-cell').forEach(cell => { cell.hidden = !football; });
     document.querySelector('#l10-min-wrap span').textContent = football ? 'L10 AA min' : 'L10 min';
     document.querySelector('#l10-max-wrap span').textContent = football ? 'L10 AA max' : 'L10 max';
-    document.querySelector('#mvp-hint').hidden = football;
-    document.querySelector('#cap-summary').hidden = football;
     document.querySelector('#stars-summary').hidden = football;
     document.querySelector('#star-budget-wrap').hidden = football;
     document.querySelector('#captain-summary').hidden = !football;
-    document.querySelector('#nba-cap-note').hidden = football;
     document.querySelector('#basketball-slots').hidden = football;
     pitch.classList.toggle('football-pitch', football);
     pitch.classList.toggle('basketball-pitch', !football);
@@ -833,7 +825,6 @@ function startApp() {
       const scores = await getPlayerScores(card, sport);
       const member = { ...card, scores };
       team.slots[slot] = member;
-      if (sport === 'NBA' && !team.mvp) team.mvp = card.slug;
       state.addingCardSlug = null;
       if (sport === state.sport) {
         if (sport === 'FOOTBALL') {
@@ -856,7 +847,6 @@ function startApp() {
     } catch {
       const member = { ...card, scores: null };
       team.slots[slot] = member;
-      if (sport === 'NBA' && !team.mvp) team.mvp = card.slug;
       state.addingCardSlug = null;
       if (sport === state.sport) {
         if (sport === 'FOOTBALL') {
@@ -869,7 +859,7 @@ function startApp() {
         } else state.pendingSlot = null;
         setTeamMessage(state.pendingSlot
           ? `Carte ajoutée sans scores · prochain poste : ${slotLabel(state.pendingSlot)}.`
-          : `Carte ajoutée, mais Sorare n’a pas fourni les scores. La projection et le cap restent incomplets.`);
+          : `Carte ajoutée, mais Sorare n’a pas fourni les scores. La projection reste incomplète.`);
       }
       renderTeam();
       if (sport === state.sport) renderCards();
@@ -914,7 +904,6 @@ function startApp() {
       const member = currentTeam().slots[key];
       if (action === 'remove') {
         currentTeam().slots[key] = null;
-        if (currentTeam().mvp === member?.slug) currentTeam().mvp = firstMember()?.slug || null;
         if (currentTeam().captain === member?.slug) currentTeam().captain = null;
         if (state.sport === 'FOOTBALL') {
           state.pendingSlot = firstEmptyFootballSlot(currentTeam());
@@ -933,12 +922,6 @@ function startApp() {
         setTeamMessage(team.captain
           ? `${member.name} est capitaine · son score compte +50 %.`
           : `${member.name} n’est plus capitaine.`);
-        renderTeam();
-        return;
-      }
-      if (action === 'mvp') {
-        currentTeam().mvp = member?.slug || null;
-        setTeamMessage(`${member.name} est le MVP. Son L10 sort du cap.`);
         renderTeam();
         return;
       }
@@ -1028,7 +1011,6 @@ function startApp() {
     document.querySelector('#team-captain').textContent = captainMember ? captainMember.name : 'Aucun';
     document.querySelector('#team-captain-hint').textContent = captainMember ? 'score × 1,5 (+50 %)' : 'clique sur C sur une carte';
     setMeter('#team-count-bar', members.length / 5, false);
-    document.querySelector('#cap-summary').hidden = football;
     document.querySelector('#stars-summary').hidden = football;
     if (!football) {
       // Basketball Set: the 5 cards may total at most 16 stars.
@@ -1037,16 +1019,6 @@ function startApp() {
       starsNode.textContent = `${format(stars)} / ${MAX_TEAM_STARS}`;
       starsNode.classList.toggle('over-cap', stars > MAX_TEAM_STARS);
       setMeter('#team-stars-bar', stars / MAX_TEAM_STARS, stars > MAX_TEAM_STARS);
-      const nonMvp = members.filter(member => member.slug !== currentTeam().mvp);
-      const capValues = nonMvp.map(member => memberScores(member).l10).filter(value => value != null);
-      const cap = capValues.reduce((sum, value) => sum + Number(value), 0);
-      const capMissing = capValues.length < nonMvp.length || members.length < 5;
-      const capLabel = `${format(cap)}${capMissing ? ' + ?' : ''} / 120`;
-      const capNode = document.querySelector('#team-cap');
-      capNode.textContent = capLabel;
-      capNode.classList.toggle('over-cap', cap > 120);
-      capNode.classList.toggle('incomplete-cap', capMissing);
-      setMeter('#team-cap-bar', cap / 120, cap > 120);
     }
     document.querySelector('#basketball-slots').hidden = football;
     pitch.classList.toggle('football-pitch', football);
@@ -1055,7 +1027,7 @@ function startApp() {
 
   // ---- Lineup recommandée / lineup du soir ----------------------------------------------
   // Each card is worth its score prévu × (1 + card bonus). Football also gets the best captain (+50 %).
-  // NBA: 5 different players, at most 16 stars, optionally the 120 L10 cap without the MVP.
+  // NBA: 5 different players, at most 16 stars.
 
   function recoDays() {
     const now = Date.now();
@@ -1083,7 +1055,6 @@ function startApp() {
     // NBA: the first evening with enough players for a full lineup. Football: the whole upcoming round.
     const firstFull = days.find(day => day.players.size >= 5) || days[0];
     select.value = football ? 'ALL' : firstFull ? firstFull.key : '';
-    document.querySelector('#reco-cap-wrap').hidden = football;
     document.querySelector('#reco-heading').textContent = football ? 'Lineup recommandée' : 'Lineup du soir';
     document.querySelector('#reco-panel').hidden = false;
     renderRecommendation();
@@ -1119,7 +1090,7 @@ function startApp() {
     return [...best.values()].sort((a, b) => b.value - a.value);
   }
 
-  function bestNbaLineup(candidates, useCap) {
+  function bestNbaLineup(candidates) {
     const pick = [];
     const used = new Set();
     let best = null;
@@ -1137,10 +1108,6 @@ function startApp() {
     const search = (from, total, stars) => {
       if (++visits > 400000) return;
       if (pick.length === 5) {
-        if (useCap) {
-          const l10s = pick.map(item => item.l10);
-          if (l10s.reduce((sum, value) => sum + value, 0) - Math.max(...l10s) > 120 + 1e-9) return;
-        }
         if (!best || total > best.total) best = { total, picks: [...pick] };
         return;
       }
@@ -1212,30 +1179,23 @@ function startApp() {
       return;
     }
     const candidates = recoCandidates(dayKey);
-    const useCap = !football && document.querySelector('#reco-cap').checked;
-    const lineup = football ? bestFootballLineup(candidates) : bestNbaLineup(candidates, useCap);
+    const lineup = football ? bestFootballLineup(candidates) : bestNbaLineup(candidates);
     if (!lineup) {
       const reason = football
         ? 'Il faut au moins un gardien, un défenseur, un milieu, un attaquant et un cinquième joueur de champ avec un match à venir.'
         : candidates.length < 5
           ? `Seulement ${new Set(candidates.map(item => item.card.playerSlug)).size} de tes joueurs jouent ce jour-là : il en faut 5.`
-          : useCap ? 'Aucune compo ne tient dans 16 ★ et le cap 120. Essaie sans le cap ou un autre jour.' : 'Aucune compo ne tient dans le budget de 16 ★ ce jour-là.';
+          : 'Aucune compo ne tient dans le budget de 16 ★ ce jour-là.';
       body.innerHTML = `<p class="reco-empty">${escapeHtml(reason)}</p>`;
       return;
     }
-    if (!football) {
-      // MVP = highest L10 (it does not count in the cap).
-      const mvp = lineup.picks.reduce((top, item) => (item.l10 > top.l10 ? item : top), lineup.picks[0]);
-      lineup.mvp = mvp.card.slug;
-      lineup.picks.sort((a, b) => b.value - a.value);
-    }
+    if (!football) lineup.picks.sort((a, b) => b.value - a.value);
     state.recommendation = { sport: state.sport, ...lineup };
     apply.disabled = false;
     const half = PRED_HALF_WINDOW;
     const rows = lineup.picks.map(item => {
       const card = item.card;
       const isCaptain = lineup.captain === card.slug;
-      const isMvp = lineup.mvp === card.slug;
       const multiplier = 1 + (item.cardPercent + (isCaptain ? 50 : 0)) / 100;
       const center = Math.round(item.base);
       const low = Math.round(Math.max(0, center - half) * multiplier);
@@ -1244,7 +1204,7 @@ function startApp() {
       const when = card.matchDate ? formatMatchBadge(card.matchDate) : '';
       const teams = card.matchHomeTeam ? ` · ${card.matchHomeTeam}${card.matchAwayTeam ? `–${card.matchAwayTeam}` : ''}` : '';
       const role = football ? `<span class="reco-slot">${escapeHtml(slotLabel(item.slot))}</span>` : '';
-      const tags = `${isCaptain ? '<span class="reco-tag is-captain" title="Capitaine +50 %">C</span>' : ''}${isMvp ? '<span class="reco-tag is-mvp" title="MVP : ne compte pas dans le cap">MVP</span>' : ''}`;
+      const tags = `${isCaptain ? '<span class="reco-tag is-captain" title="Capitaine +50 %">C</span>' : ''}`;
       return `<li class="reco-row"><span class="player-avatar">${avatarMarkup(initials, card.avatarUrl || card.imageUrl)}</span><span class="reco-info"><span class="reco-name">${role}<b>${escapeHtml(card.name)}</b>${tags}${bonusMarkup(card.edition)}</span><small>${escapeHtml(when + teams)}</small><small class="reco-why">${escapeHtml(recoReason(item, lineup))}</small></span><span class="reco-stars">${renderStars(card.stars, 'player-stars')}</span><span class="reco-score"><strong>${low}–${high}</strong><small class="${item.forecast.level}">${item.forecast.label}</small></span></li>`;
     }).join('');
     const totals = lineup.picks.reduce((acc, item) => {
@@ -1256,11 +1216,9 @@ function startApp() {
       acc.stars += item.stars;
       return acc;
     }, { low: 0, high: 0, stars: 0 });
-    const cap = football ? null : lineup.picks.filter(item => item.card.slug !== lineup.mvp).reduce((sum, item) => sum + item.l10, 0);
     const stats = [`<span><em>Score prévu</em><b>${totals.low}–${totals.high}</b></span>`];
     if (!football) {
       stats.push(`<span><em>Étoiles</em><b>${format(totals.stars)} / ${MAX_TEAM_STARS}</b></span>`);
-      stats.push(`<span><em>Cap L10 hors MVP</em><b class="${cap > 120 ? 'over' : ''}">${format(cap)} / 120</b></span>`);
     } else {
       const captain = lineup.picks.find(item => item.card.slug === lineup.captain);
       stats.push(`<span><em>Capitaine</em><b>${escapeHtml(captain?.card.name || '—')}</b></span>`);
@@ -1279,7 +1237,6 @@ function startApp() {
       team.slots[slot] = { ...item.card, scores: memberScores(item.card) };
     });
     if (sport === 'FOOTBALL') team.captain = reco.captain;
-    else team.mvp = reco.mvp;
     state.teams[sport] = team;
     state.pendingSlot = null;
     state.position = 'ALL';
@@ -1287,7 +1244,7 @@ function startApp() {
     document.querySelector('#reco-panel').hidden = true;
     setTeamMessage(sport === 'FOOTBALL'
       ? 'Lineup recommandée appliquée · capitaine choisi. Tu peux encore changer chaque joueur.'
-      : 'Lineup du soir appliquée · MVP choisi. Tu peux encore changer chaque joueur.');
+      : 'Lineup du soir appliquée · 16 ★ respectées. Tu peux encore changer chaque joueur.');
     renderTeam();
     renderCards();
     // Full scores (for the player cards on the court) load in the background.
@@ -1327,7 +1284,6 @@ function startApp() {
 
   function renderSlotMember(member) {
     const football = state.sport === 'FOOTBALL';
-    const mvp = !football && member.slug === currentTeam().mvp;
     const initials = member.name.split(/\s+/).slice(0,2).map(part=>part[0]||'').join('').toUpperCase();
     const cardArt = member.imageUrl ? `<img src="${escapeHtml(member.imageUrl)}" alt="${escapeHtml(member.name)}" loading="lazy" referrerpolicy="no-referrer">` : avatarMarkup(initials, member.avatarUrl);
     const pred = memberPrediction(member);
@@ -1339,11 +1295,11 @@ function startApp() {
       : l5 >= 45 ? 'top' : l5 >= 32 ? 'good' : l5 >= 20 ? 'mid' : 'low';
     const roleAction = football
       ? `<span class="slot-action captain-action${captain ? ' is-captain' : ''}" data-action="captain" title="${captain ? 'Capitaine (+50 %) · clique pour retirer' : 'Nommer capitaine (+50 %)'}">C</span>`
-      : `<span class="slot-action star-action${mvp ? ' is-mvp' : ''}" data-action="mvp" title="${mvp ? 'MVP sélectionné' : 'Choisir comme MVP'}">★</span>`;
+      : '';
     const grade = pred ? `<span class="pcard-grade grade-${pred.forecast.grade.toLowerCase()}" title="${escapeHtml(pred.forecast.explanation)}">${pred.forecast.grade}</span>` : '<span class="pcard-grade unavailable">—</span>';
     const bonusLabel = pred ? `+${pred.bonus}%` : '—';
     const bonusTitle = pred ? `Bonus ${pred.cardPercent ? `carte +${pred.cardPercent} %` : 'carte +0 %'}${captain ? ' + capitaine +50 %' : ''}` : '';
-    return `<span class="pcard${captain ? ' has-captain' : ''}${mvp ? ' has-mvp' : ''}">`
+    return `<span class="pcard${captain ? ' has-captain' : ''}">`
       + grade
       + `<span class="pcard-art">${cardArt}${captain ? '<span class="pcard-captain" aria-label="Capitaine">C</span>' : ''}<span class="slot-actions">${roleAction}<span class="slot-action remove-action" data-action="remove" title="Retirer">×</span></span></span>`
       + `<span class="pcard-info">`
@@ -1825,4 +1781,77 @@ function makeSpinnable(element, apply, snap) {
   document.querySelectorAll('.ld-card').forEach(card => {
     makeSpinnable(card, angle => { card.style.rotate = `y ${angle.toFixed(1)}deg`; }, 360);
   });
+})();
+
+// ---- Page d'accueil : lineup NBA du soir (données publiques, calculées par le serveur) ----
+(function setupTonightLineup() {
+  const section = document.querySelector('#lp-tonight');
+  if (!section || loginView.hidden) return;
+  const cards = section.querySelector('#lt-cards');
+  const totals = section.querySelector('#lt-totals');
+  const extra = section.querySelector('#lt-extra');
+  const when = section.querySelector('#lt-when');
+  const safeUrl = url => (url && /^https:\/\//i.test(url) ? url : '');
+  const img = (url, className, alt = '') => safeUrl(url) ? `<img class="${className}" src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" loading="lazy" referrerpolicy="no-referrer">` : '';
+  const time = value => new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(new Date(value));
+  const shortDay = (value, withMonth) => new Intl.DateTimeFormat('fr-FR', withMonth ? { weekday: 'short', day: 'numeric', month: 'short' } : { weekday: 'short', day: 'numeric' }).format(new Date(value));
+  // Games after midnight (European time) belong to the previous evening: « Nuit du ven. 18 au sam. 19 déc. ».
+  const nightLabel = value => {
+    const date = new Date(value);
+    if (date.getHours() >= 12) return `Ce soir · ${shortDay(date, true)}`;
+    const before = new Date(date.getTime() - 24 * 3600 * 1000);
+    return `Nuit du ${shortDay(before, false)} au ${shortDay(date, true)}`;
+  };
+  const tierClass = stars => (stars >= 5 ? 'is-goat' : stars >= 4 ? 'is-star' : stars >= 3 ? 'is-impact' : stars >= 2 ? 'is-roster' : 'is-dnp');
+  const levelLabel = { high: 'Fiable', medium: 'Moyen', low: 'Incertain' };
+  const initials = name => String(name || '').split(/\s+/).slice(0, 2).map(part => part[0] || '').join('').toUpperCase();
+  const starsMarkup = value => renderStars(value, 'player-stars');
+
+  function countdown(target) {
+    const minutes = Math.max(0, Math.round((Date.parse(target) - Date.now()) / 60000));
+    if (minutes < 60) return `${minutes} min`;
+    const hours = Math.floor(minutes / 60);
+    return `${hours} h ${String(minutes % 60).padStart(2, '0')}`;
+  }
+
+  function render(data) {
+    if (data.status !== 'ok') {
+      cards.innerHTML = `<div class="lt-empty">${data.status === 'no_lineup' ? 'Pas assez de joueurs annoncés ce soir pour une lineup complète. Reviens un peu plus tard.' : 'Pas de match NBA annoncé pour le moment. La prochaine lineup arrive dès que le calendrier est publié.'}</div>`;
+      return;
+    }
+    const first = data.night.firstGame;
+    when.hidden = false;
+    when.innerHTML = `<span class="lt-when-day">${escapeHtml(nightLabel(first))}</span><b>1er match à ${escapeHtml(time(first))}</b><span class="lt-countdown">Verrouillage dans <em id="lt-countdown">${escapeHtml(countdown(first))}</em></span>`;
+    cards.innerHTML = data.players.map((player, index) => `
+      <article class="lt-card ${tierClass(player.stars)}" style="--i:${index}">
+        <div class="lt-card-in">
+          <div class="lt-card-top">${img(player.team.logo, 'lt-team', player.team.name)}<span class="lt-tier">${escapeHtml(String(player.stars).replace('.', ','))} ★</span></div>
+          <div class="lt-photo">${img(player.avatar, 'lt-avatar', player.name) || `<span class="lt-initials">${escapeHtml(initials(player.name))}</span>`}</div>
+          <h3>${escapeHtml(player.name)}</h3>
+          <div class="lt-stars">${starsMarkup(player.stars)}</div>
+          <div class="lt-vs">${player.home ? 'vs' : '@'} ${img(player.opponent.logo, 'lt-opp', player.opponent.name)}<span>${escapeHtml(player.opponent.name)}</span></div>
+          <div class="lt-score"><strong>${player.center}</strong><small>pts prévus</small></div>
+          <div class="lt-range"><span>${player.low}–${player.high}</span><i class="lt-level ${escapeHtml(player.level)}">${levelLabel[player.level] || ''}</i></div>
+          <div class="lt-why">Proj. ${format(player.projection)} · L5 ${player.l5 == null ? '—' : format(player.l5)} · ${format(player.perStar)} pts/★</div>
+        </div>
+      </article>`).join('');
+    totals.hidden = false;
+    totals.innerHTML = `<div><em>Score prévu</em><b>${data.totals.low}–${data.totals.high}</b><small>pts</small></div><div><em>Étoiles</em><b>${format(data.totals.stars)} / 16</b></div>`;
+    const bargain = data.bargain
+      ? `<div class="lt-bargain"><span class="lt-bargain-icon" aria-hidden="true">◆</span><div><em>La bonne affaire du soir</em><b>${escapeHtml(data.bargain.name)}</b><small>${escapeHtml(String(data.bargain.stars).replace('.', ','))} ★ · ${data.bargain.center} pts prévus · ${format(data.bargain.perStar)} pts/★ · vs ${escapeHtml(data.bargain.opponent.name)}</small></div></div>`
+      : '';
+    const games = data.games.map(game => `<span class="lt-game">${img(game.away.logo, 'lt-game-logo', game.away.name)}<b>${escapeHtml(time(game.date))}</b>${img(game.home.logo, 'lt-game-logo', game.home.name)}<small>${escapeHtml(game.away.name)} @ ${escapeHtml(game.home.name)}</small></span>`).join('');
+    extra.hidden = false;
+    extra.innerHTML = `${bargain}<div class="lt-games"><em>${data.night.gameCount} match${data.night.gameCount > 1 ? 's' : ''} cette nuit</em><div class="lt-games-list">${games}</div></div>`;
+    section.classList.add('is-ready');
+    setInterval(() => {
+      const node = document.querySelector('#lt-countdown');
+      if (node) node.textContent = countdown(first);
+    }, 30000);
+  }
+
+  fetch('/api/lineup-du-soir')
+    .then(response => response.json())
+    .then(render)
+    .catch(() => { cards.innerHTML = '<div class="lt-empty">La lineup du soir est momentanément indisponible. Réessaie dans quelques minutes.</div>'; });
 })();

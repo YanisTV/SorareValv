@@ -93,6 +93,26 @@
       </section>
     </main>
 
+    <section id="lp-tonight" class="lp-tonight" aria-labelledby="lt-title">
+      <div class="lt-head">
+        <div>
+          <div class="lp-eyebrow"><span class="lt-live" aria-hidden="true"></span>CHAQUE SOIR · NBA</div>
+          <h2 id="lt-title">La lineup du soir</h2>
+          <p>Les 5 joueurs qui devraient rapporter le plus cette nuit, dans le budget de 16 ★. Mise à jour automatique avant chaque soirée NBA.</p>
+        </div>
+        <div id="lt-when" class="lt-when" hidden></div>
+      </div>
+      <div id="lt-board" class="lt-board" aria-live="polite">
+        <div class="lt-court" aria-hidden="true"><i class="lt-court-circle"></i><i class="lt-court-key lt-key-left"></i><i class="lt-court-key lt-key-right"></i><i class="lt-court-mid"></i></div>
+        <div id="lt-cards" class="lt-cards">
+          <div class="lt-card is-skeleton"></div><div class="lt-card is-skeleton"></div><div class="lt-card is-skeleton"></div><div class="lt-card is-skeleton"></div><div class="lt-card is-skeleton"></div>
+        </div>
+        <div id="lt-totals" class="lt-totals" hidden></div>
+      </div>
+      <div id="lt-extra" class="lt-extra" hidden></div>
+      <p class="lt-note">Calcul SorareValv à partir des données publiques Sorare : projection du match, forme L5 et L10, et budget de 16 ★. C’est une aide à la décision, pas une garantie : vérifie les blessures avant le premier match. <a href="/login">Connecte-toi pour obtenir la lineup du soir avec tes propres cartes →</a></p>
+    </section>
+
     <section id="lp-roadmap" class="lp-roadmap">
       <div class="lp-section-head">
         <div class="lp-eyebrow">PROCHAINEMENT</div>
@@ -156,7 +176,6 @@
             <div class="valv-total" title="Total des scores prévus de tes joueurs. Indicatif, pas une garantie."><span>SCORE PRÉVU DE L’ÉQUIPE</span><strong id="team-valv">—</strong><small id="team-valv-range"></small></div>
             <div class="summary-tiles">
               <div class="summary-tile" title="Somme des moyennes des 5 derniers matchs de tes joueurs."><span class="tile-label">Forme L5 cumulée</span><strong id="team-projection">—</strong><small id="team-projection-hint">moyenne des 5 derniers matchs</small></div>
-              <div class="summary-tile" id="cap-summary" hidden><span class="tile-label">Cap L10 <em>hors MVP</em> <button id="mvp-hint" class="summary-help" type="button" title="Le MVP ne compte pas dans le cap. En NBA, clique sur l’étoile d’un joueur pour le choisir comme MVP.">?</button></span><strong id="team-cap">0 / 120</strong><i class="tile-meter"><b id="team-cap-bar"></b></i></div>
               <div class="summary-tile" id="stars-summary" hidden><span class="tile-label">Étoiles <em>max 16</em></span><strong id="team-stars">0 / 16</strong><i class="tile-meter"><b id="team-stars-bar"></b></i></div>
               <div class="summary-tile" id="captain-summary"><span class="tile-label">Capitaine <em>+50 %</em></span><strong id="team-captain" class="captain-name">Aucun</strong><small id="team-captain-hint">clique sur C sur une carte</small></div>
               <div class="summary-tile"><span class="tile-label">Joueurs</span><strong id="team-count">0 / 5</strong><i class="tile-meter"><b id="team-count-bar"></b></i></div>
@@ -172,7 +191,6 @@
             </div>
             <div class="reco-options">
               <label class="reco-field"><span>Jour de match</span><select id="reco-day"></select></label>
-              <label id="reco-cap-wrap" class="reco-check"><input id="reco-cap" type="checkbox" checked> Respecter le cap 120 (L10 hors MVP)</label>
             </div>
             <div id="reco-body" class="reco-body"></div>
             <p class="reco-note">Choix calculé à partir du score prévu (projection Sorare, forme L5 et L10) et des bonus de cartes. C’est une aide à la décision, pas une garantie : vérifie les blessures et les compos officielles avant le début des matchs.</p>
@@ -191,7 +209,7 @@
               <div class="pp-popover" role="tooltip"><div class="pp-title">Détail du score prédit</div><table id="pitch-predicted-table"></table><p>Score attendu de la compo : base = score prévu ± 5, puis bonus de carte (Shiny +5 %, Holo +10 %, Four Suits +15 %, Légendaire +30 %) et brassard de capitaine (+50 %).</p></div>
             </div>
           </div>
-          <div class="builder-legend"><span><i class="legend-dot"></i> L5 : moyenne des scores récents</span><span id="nba-cap-note" hidden>Le MVP ne compte pas dans le cap 120 L10</span></div>
+          <div class="builder-legend"><span><i class="legend-dot"></i> L5 : moyenne des scores récents</span></div>
         </section>
       </div>
       <section id="detail-panel" class="detail-panel empty-detail" hidden></section>

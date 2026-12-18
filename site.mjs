@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createLineupService } from './lineup.mjs';
 
 const production = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
 const host = process.env.HOST || (production ? '0.0.0.0' : '127.0.0.1');
@@ -90,6 +91,9 @@ function sendPage(res, status, content, type = 'text/html; charset=utf-8') {
   res.end(content);
 }
 
+// Jeton spécial pour les requêtes publiques (sans compte), ex. la lineup du soir de la page d'accueil.
+const PUBLIC_ACCESS = Symbol('public');
+
 async function graphql(token, query, variables) {
   if (!token) throw new Error('not_connected');
   let lastError;
@@ -97,7 +101,7 @@ async function graphql(token, query, variables) {
     try {
       const response = await fetch('https://api.sorare.com/graphql', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+        headers: token === PUBLIC_ACCESS ? { 'content-type': 'application/json' } : { 'content-type': 'application/json', authorization: `Bearer ${token}` },
         body: JSON.stringify({ query, variables })
       });
       const body = await response.json().catch(() => ({}));
@@ -409,11 +413,17 @@ async function handleApi(req, res, url) {
   return sendJson(res, 404, { error: 'not_found' });
 }
 
+const lineupOfTheNight = createLineupService((query, variables) => graphql(PUBLIC_ACCESS, query, variables));
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
   if (redirectToCanonical && req.method === 'GET' && req.headers.host && req.headers.host !== canonicalHost) {
     res.writeHead(301, { location: `https://${canonicalHost}${url.pathname}${url.search}`, 'cache-control': 'no-store' });
     return res.end();
+  }
+  if (url.pathname === '/api/lineup-du-soir') {
+    try { return sendJson(res, 200, await lineupOfTheNight()); }
+    catch { return sendJson(res, 503, { status: 'unavailable' }); }
   }
   if (url.pathname.startsWith('/api/')) return handleApi(req, res, url);
 
