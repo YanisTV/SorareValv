@@ -42,7 +42,7 @@
     const badge = document.querySelector('.lp-badge');
     if (badge && !badge.dataset.noel) {
       badge.dataset.noel = '1';
-      badge.innerHTML = '<span aria-hidden="true">❄</span> VERSION 1.1 · ÉDITION NOËL';
+      badge.innerHTML = '<span aria-hidden="true">❄</span> VERSION 1.2 · ÉDITION NOËL';
     }
 
     // Guirlande lumineuse en haut de page.

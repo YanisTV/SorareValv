@@ -13,6 +13,13 @@ Outil de scouting Sorare (Football et NBA) qui tourne en local, en **lecture seu
 - **Composition football** façon Sorare Buddy : note, L5, bonus, prédiction par carte, **capitaine +50 %**, et détail du score prédit (Base × (1 + bonus carte + capitaine)).
 - **NBA** : plafond de **16 étoiles**, avec un filtre qui masque les cartes trop chères pour le budget restant.
 
+## Nouveautés de la V1.2
+
+- **Lineup du soir (NBA)** : les 5 joueurs qui rapportent le plus de points prévus pour un soir de match, dans le budget de 16 ★ (et le cap 120 hors MVP en option), avec le MVP choisi et la raison de chaque choix. Bouton « Appliquer à mon équipe ».
+- **Lineup recommandée (football)** : le meilleur joueur par poste parmi les prochains matchs, capitaine compris.
+- **Mode Noël** (1er décembre – 6 janvier) : neige, guirlande, bonnet sur le logo. `?noel=1` / `?noel=0` / `?noel=auto` pour forcer.
+- La recommandation est une aide à la décision, pas une garantie.
+
 ## Lancer le site
 
 - Node.js 20 ou plus récent.
