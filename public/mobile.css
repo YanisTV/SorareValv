@@ -15,6 +15,11 @@
 }
 .show-more-cards:hover { border-color: #ffd43b88; color: #ffe27b; }
 
+/* Cartes encore en chargement en arrière-plan */
+.gallery-panel.is-syncing #loaded-count { display: inline-flex; align-items: center; gap: 7px; color: #ffd43b; }
+.gallery-panel.is-syncing #loaded-count::before { content: ""; width: 10px; height: 10px; border-radius: 50%; border: 2px solid #ffd43b55; border-top-color: #ffd43b; animation: spin .9s linear infinite; }
+.reco-wait { margin: 0 0 10px; padding: 9px 12px; border-radius: 9px; border: 1px solid #ffd43b44; background: #ffd43b12; color: #ffe9a3; font-size: 12px; line-height: 1.45; }
+
 /* Ajouter depuis la fiche joueur */
 .detail-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
 .detail-add { padding: 11px 18px; border: 0; border-radius: 10px; background: #ffd43b; color: #171912; font: 800 13px var(--body); cursor: pointer; box-shadow: 0 10px 26px #ffd43b33; }
@@ -27,7 +32,8 @@
   .page-heading, .app-footer, .builder-legend, .search-box kbd { display: none !important; }
   .workspace { padding-bottom: calc(100px + env(safe-area-inset-bottom)) !important; }
   .gallery-panel, .builder-panel { box-shadow: none !important; }
-  #app-view:not([hidden]) ~ .noel-snow, #app-view:not([hidden]) ~ .noel-toggle { display: none !important; }
+  /* Les halos flous de l'accueil et du chargement restent fixes : les animer est très coûteux sur téléphone */
+  .lp-blob { animation: none !important; }
 
   /* Un seul onglet visible à la fois */
   #app-view[data-mview="cards"] .builder-panel { display: none !important; }

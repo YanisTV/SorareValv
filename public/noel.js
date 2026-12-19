@@ -74,7 +74,7 @@
     let width = 0;
     let height = 0;
     let frame = 0;
-    const appView = document.getElementById('app-view');
+    const loginView = document.getElementById('login-view');
 
     const makeFlake = (anywhere) => ({
       x: Math.random() * width,
@@ -101,24 +101,20 @@
     let idle = 0;
     const tick = () => {
       ctx.clearRect(0, 0, width, height);
-      // Pas de neige dans l'application sur téléphone : elle ralentit le défilement de la liste.
-      if (appView && !appView.hidden && window.innerWidth <= 700) {
+      // La neige ne tombe que sur la page d'accueil : jamais pendant le chargement ni dans l'application.
+      if (!loginView || loginView.hidden) {
         frame = 0;
         idle = setTimeout(start, 1500);
         return;
       }
       ctx.fillStyle = '#fff';
-      // Neige plus légère dans la galerie pour garder les chiffres lisibles.
-      const inApp = appView && !appView.hidden;
-      const shown = inApp ? Math.ceil(flakes.length * 0.4) : flakes.length;
-      const fade = inApp ? 0.6 : 1;
-      for (let i = 0; i < shown; i += 1) {
+      for (let i = 0; i < flakes.length; i += 1) {
         const flake = flakes[i];
         flake.drift += 0.012;
         flake.y += flake.speed;
         flake.x += Math.sin(flake.drift) * 0.45;
         if (flake.y > height + 10) Object.assign(flake, makeFlake(false));
-        ctx.globalAlpha = flake.alpha * fade;
+        ctx.globalAlpha = flake.alpha;
         ctx.beginPath();
         ctx.arc(flake.x, flake.y, flake.r, 0, Math.PI * 2);
         ctx.fill();

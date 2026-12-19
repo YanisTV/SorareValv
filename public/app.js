@@ -370,6 +370,7 @@ function startApp() {
     state.selectedSlug = null;
     search.value = '';
     hideDetail();
+    state.freshGallery = true;
     loadCards(true);
   });
   loadMore.addEventListener('click', () => loadCards(false));
@@ -440,6 +441,8 @@ function startApp() {
   async function loadCards(reset) {
     const requestId = ++state.requestId;
     const sport = state.sport;
+    const fresh = state.freshGallery;
+    state.freshGallery = false;
     galleryError.hidden = true;
     loadMore.disabled = true;
     loadMore.hidden = true;
@@ -452,11 +455,16 @@ function startApp() {
       list.innerHTML = '<div class="loading-detail"><div><div class="spinner"></div>Lecture de ta galerie…</div></div>';
       document.querySelector('#loaded-count').textContent = 'Chargement de toutes tes cartes…';
     } else loadMore.textContent = 'Chargement des cartes restantes…';
+    // The gallery opens as soon as the first page is here; the other pages arrive in the background.
+    let shown = !reset && !appView.hidden;
+    state.backgroundLoading = true;
+    galleryPanel.classList.add('is-syncing');
     try {
       while (true) {
         if (requestId !== state.requestId || sport !== state.sport) return;
         const params = new URLSearchParams({ sport });
         if (state.endCursor) params.set('after', state.endCursor);
+        else if (fresh) params.set('fresh', '1');
         const response = await fetch(`/api/cards?${params}`);
         const data = await response.json();
         if (requestId !== state.requestId || sport !== state.sport) return;
@@ -473,27 +481,45 @@ function startApp() {
         state.hasNextPage = data.hasNextPage;
         document.querySelector('#card-count').textContent = data.totalCount.toLocaleString('fr-FR');
         document.querySelector('#loaded-count').textContent = state.hasNextPage
-          ? `Chargement automatique… ${state.cards.length.toLocaleString('fr-FR')} / ${state.totalCount.toLocaleString('fr-FR')}`
+          ? `Chargement en arrière-plan… ${state.cards.length.toLocaleString('fr-FR')} / ${state.totalCount.toLocaleString('fr-FR')}`
           : `${state.cards.length.toLocaleString('fr-FR')} sur ${state.totalCount.toLocaleString('fr-FR')} cartes chargées`;
-        updateLoading(5 + (state.cards.length / Math.max(state.totalCount, 1)) * 90,
-          'Chargement des cartes, matchs et scores L5…',
-          `${state.cards.length.toLocaleString('fr-FR')} / ${state.totalCount.toLocaleString('fr-FR')} cartes`);
+        if (!shown) {
+          shown = true;
+          renderGalleryControls();
+          renderCards();
+          updateLoading(100, 'Tes premières cartes sont prêtes.', `${state.cards.length.toLocaleString('fr-FR')} / ${state.totalCount.toLocaleString('fr-FR')} cartes`);
+          loadingView.hidden = true;
+          appView.hidden = false;
+          window.scrollTo(0, 0);
+        } else scheduleRenderCards();
         if (!state.hasNextPage) break;
       }
-      renderRarityFilters();
-      renderTierOptions();
-      renderMatchDayOptions();
+      state.backgroundLoading = false;
+      galleryPanel.classList.remove('is-syncing');
+      renderGalleryControls();
       renderCards();
       if (hasScoreRange() || state.loadAllSummariesForSort) ensureSummariesForLoaded();
+      if (!document.querySelector('#reco-panel').hidden) openRecommendation({ scroll: false });
       document.querySelector('#loaded-count').textContent = `${state.cards.length.toLocaleString('fr-FR')} sur ${state.totalCount.toLocaleString('fr-FR')} cartes chargées`;
       loadMore.hidden = true;
       loadMore.innerHTML = 'Charger la suite <span>↓</span>';
-      updateLoading(100, 'Cartes et données des joueurs chargées.', `${state.cards.length.toLocaleString('fr-FR')} cartes · scores L5 prêts`);
-      loadingView.hidden = true;
-      appView.hidden = false;
-      window.scrollTo(0, 0);
     } catch (error) {
       if (requestId !== state.requestId) return;
+      state.backgroundLoading = false;
+      galleryPanel.classList.remove('is-syncing');
+      if (shown) {
+        // Part of the gallery is already on screen: keep it and offer to load the rest.
+        renderGalleryControls();
+        renderCards();
+        galleryError.textContent = error.message === 'not_connected'
+          ? 'Ta session Sorare a expiré. Reconnecte-toi pour charger le reste de tes cartes.'
+          : `Chargement interrompu à ${state.cards.length.toLocaleString('fr-FR')} / ${state.totalCount.toLocaleString('fr-FR')} cartes. Touche « Charger la suite » pour reprendre.`;
+        galleryError.hidden = false;
+        loadMore.innerHTML = 'Charger la suite <span>↓</span>';
+        loadMore.hidden = !state.hasNextPage;
+        document.querySelector('#loaded-count').textContent = `${state.cards.length.toLocaleString('fr-FR')} sur ${state.totalCount.toLocaleString('fr-FR')} cartes chargées`;
+        return;
+      }
       updateLoading(Math.min(95, Number(document.querySelector('#loading-percent').textContent.replace('%', '')) || 0),
         error.message === 'not_connected' ? 'Ta session Sorare a expiré. Reconnecte-toi.' : 'Le chargement a été interrompu.',
         `${state.cards.length.toLocaleString('fr-FR')} cartes reçues · tu peux réessayer`);
@@ -501,6 +527,12 @@ function startApp() {
     } finally {
       if (requestId === state.requestId) loadMore.disabled = false;
     }
+  }
+
+  function renderGalleryControls() {
+    renderRarityFilters();
+    renderTierOptions();
+    renderMatchDayOptions();
   }
 
   function updateLoading(percent, message, count) {
@@ -1249,9 +1281,10 @@ function startApp() {
     return [...days.values()].sort((a, b) => a.time - b.time);
   }
 
-  function openRecommendation() {
+  function openRecommendation({ scroll = true } = {}) {
     const football = state.sport === 'FOOTBALL';
     const select = document.querySelector('#reco-day');
+    const previous = scroll ? '' : select.value;
     const days = recoDays();
     const dayLabel = time => new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'short' }).format(new Date(time));
     const todayKey = localDateKey(new Date().toISOString());
@@ -1260,10 +1293,11 @@ function startApp() {
     // NBA: the first evening with enough players for a full lineup. Football: the whole upcoming round.
     const firstFull = days.find(day => day.players.size >= 5) || days[0];
     select.value = football ? 'ALL' : firstFull ? firstFull.key : '';
+    if (previous && [...select.options].some(option => option.value === previous)) select.value = previous;
     document.querySelector('#reco-heading').textContent = football ? 'Lineup recommandée' : 'Lineup du soir';
     document.querySelector('#reco-panel').hidden = false;
     renderRecommendation();
-    document.querySelector('#reco-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (scroll) document.querySelector('#reco-panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
   function recoCandidates(dayKey) {
@@ -1373,6 +1407,11 @@ function startApp() {
   }
 
   function renderRecommendation() {
+    renderRecommendationBody();
+    if (state.backgroundLoading) document.querySelector('#reco-body').insertAdjacentHTML('afterbegin', '<p class="reco-wait">⏳ Tes cartes finissent de charger : la recommandation se mettra à jour toute seule.</p>');
+  }
+
+  function renderRecommendationBody() {
     const body = document.querySelector('#reco-body');
     const apply = document.querySelector('#reco-apply');
     const football = state.sport === 'FOOTBALL';

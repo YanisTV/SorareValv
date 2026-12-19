@@ -86,3 +86,6 @@ html.noel .topbar { margin-top: 18px; }
   html.noel .topbar { margin-top: 14px; }
   .noel-toggle { width: 36px; height: 36px; font-size: 16px; left: 12px; bottom: 12px; }
 }
+
+/* Neige et bouton ❄ uniquement sur la page d'accueil (pas pendant le chargement ni dans l'application) */
+#login-view[hidden] ~ .noel-snow, #login-view[hidden] ~ .noel-toggle { display: none !important; }

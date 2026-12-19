@@ -33,7 +33,10 @@ const recentCache = new Map();
 setInterval(() => {
   for (const cache of [scoreCache, summaryCache, scheduleCache, recentCache]) cache.clear();
   const now = Date.now();
-  for (const [id, session] of sessions) if (now - session.lastSeen > SESSION_TTL_MS) sessions.delete(id);
+  for (const [id, session] of sessions) {
+    if (now - session.lastSeen > SESSION_TTL_MS) sessions.delete(id);
+    else session.gallery?.forEach((entry, key) => { if (now - entry.at > GALLERY_CACHE_MS) session.gallery.delete(key); });
+  }
 }, 15 * 60 * 1000).unref();
 
 function parseCookies(req) {
@@ -227,6 +230,7 @@ function matchDetails(game) {
 
 // Gallery page size: Sorare caps query "complexity", so a page is halved (down to 10) when it is too heavy.
 const galleryPageSize = { FOOTBALL: 50, NBA: 50 };
+const GALLERY_CACHE_MS = 5 * 60 * 1000;
 
 async function galleryPage(token, sport, after) {
   const query = sport === 'FOOTBALL' ? FOOTBALL_GALLERY_QUERY : NBA_GALLERY_QUERY;
@@ -240,6 +244,47 @@ async function galleryPage(token, sport, after) {
   }
 }
 
+// One gallery page as sent to the browser.
+function galleryPayload(sport, data) {
+  const connection = data.currentUser?.cards;
+  if (!connection) throw new Error('gallery_unavailable');
+  return {
+    totalCount: connection.totalCount,
+    cards: connection.nodes.map(card => {
+      return {
+        slug: card.slug,
+        rarity: card.displayRarity,
+        tier: card.gameplayTier,
+        stars: card.gameplayTierStars,
+        edition: card.cardEditionName || null,
+        projection: card.anyPlayer?.nextClassicFixtureProjectedScore ?? card.anyPlayer?.nextDailyFixtureProjectedScore ?? null,
+        projectionGrade: card.anyPlayer?.nextClassicFixtureProjectedGrade?.grade ?? card.anyPlayer?.nextDailyFixtureProjectedGrade?.grade ?? null,
+        projectionReliability: card.anyPlayer?.nextClassicFixtureProjectedGrade?.reliabilityBasisPoints ?? card.anyPlayer?.nextDailyFixtureProjectedGrade?.reliabilityBasisPoints ?? null,
+        avatarUrl: card.anyPlayer?.avatarPictureUrl || null,
+        matchSide: card.anyPlayer?.activeClub?.slug && card.anyPlayer.activeClub.slug === card.anyPlayer?.nextGame?.homeTeam?.slug
+          ? 'HOME'
+          : card.anyPlayer?.activeClub?.slug && card.anyPlayer.activeClub.slug === card.anyPlayer?.nextGame?.awayTeam?.slug ? 'AWAY' : null,
+        matchDate: card.anyPlayer?.nextGame?.date || null,
+        matchHomeTeam: card.anyPlayer?.nextGame?.homeTeam?.name || null,
+        matchAwayTeam: card.anyPlayer?.nextGame?.awayTeam?.name || null,
+        match: matchDetails(card.anyPlayer?.nextGame),
+        imageUrl: card.pictureUrl,
+        positions: card.anyPositions || [],
+        playerSlug: card.anyPlayer?.slug || null,
+        name: card.anyPlayer?.displayName || 'Joueur inconnu',
+        summary: card.anyPlayer ? {
+          l5: sport === 'FOOTBALL' ? card.anyPlayer.aaL5 : card.anyPlayer.nbaL5,
+          l10Aa: sport === 'FOOTBALL' ? card.anyPlayer.aaL10 : null,
+          dsL5: sport === 'FOOTBALL' ? card.anyPlayer.dsL5 : null,
+          l10: card.anyPlayer.l10 ?? null
+        } : null
+      };
+    }),
+    endCursor: connection.pageInfo.endCursor,
+    hasNextPage: connection.pageInfo.hasNextPage
+  };
+}
+
 async function handleApi(req, res, url) {
   const session = currentSession(req);
   if (!session) return sendJson(res, 401, { error: 'not_connected' });
@@ -250,46 +295,21 @@ async function handleApi(req, res, url) {
     const sport = url.searchParams.get('sport');
     if (!['FOOTBALL', 'NBA'].includes(sport)) return sendJson(res, 400, { error: 'sport_invalid' });
     const after = url.searchParams.get('after') || null;
+    // Pages already read for this visitor are kept 5 minutes: switching sport or reloading does not
+    // query Sorare again. The refresh button sends fresh=1 to start over.
+    const cache = session.ref.gallery || (session.ref.gallery = new Map());
+    if (url.searchParams.get('fresh') === '1') {
+      for (const key of [...cache.keys()]) if (key.startsWith(`${sport}:`)) cache.delete(key);
+    }
+    const cacheKey = `${sport}:${after || ''}`;
+    const cached = cache.get(cacheKey);
+    if (!cached || Date.now() - cached.at > GALLERY_CACHE_MS) {
+      cache.set(cacheKey, { at: Date.now(), payload: galleryPage(token, sport, after).then(data => galleryPayload(sport, data)) });
+    }
     try {
-      const data = await galleryPage(token, sport, after);
-      const connection = data.currentUser?.cards;
-      if (!connection) throw new Error('gallery_unavailable');
-      return sendJson(res, 200, {
-        totalCount: connection.totalCount,
-        cards: connection.nodes.map(card => {
-          return {
-            slug: card.slug,
-            rarity: card.displayRarity,
-            tier: card.gameplayTier,
-            stars: card.gameplayTierStars,
-            edition: card.cardEditionName || null,
-            projection: card.anyPlayer?.nextClassicFixtureProjectedScore ?? card.anyPlayer?.nextDailyFixtureProjectedScore ?? null,
-            projectionGrade: card.anyPlayer?.nextClassicFixtureProjectedGrade?.grade ?? card.anyPlayer?.nextDailyFixtureProjectedGrade?.grade ?? null,
-            projectionReliability: card.anyPlayer?.nextClassicFixtureProjectedGrade?.reliabilityBasisPoints ?? card.anyPlayer?.nextDailyFixtureProjectedGrade?.reliabilityBasisPoints ?? null,
-            avatarUrl: card.anyPlayer?.avatarPictureUrl || null,
-            matchSide: card.anyPlayer?.activeClub?.slug && card.anyPlayer.activeClub.slug === card.anyPlayer?.nextGame?.homeTeam?.slug
-              ? 'HOME'
-              : card.anyPlayer?.activeClub?.slug && card.anyPlayer.activeClub.slug === card.anyPlayer?.nextGame?.awayTeam?.slug ? 'AWAY' : null,
-            matchDate: card.anyPlayer?.nextGame?.date || null,
-            matchHomeTeam: card.anyPlayer?.nextGame?.homeTeam?.name || null,
-            matchAwayTeam: card.anyPlayer?.nextGame?.awayTeam?.name || null,
-            match: matchDetails(card.anyPlayer?.nextGame),
-            imageUrl: card.pictureUrl,
-            positions: card.anyPositions || [],
-            playerSlug: card.anyPlayer?.slug || null,
-            name: card.anyPlayer?.displayName || 'Joueur inconnu',
-            summary: card.anyPlayer ? {
-              l5: sport === 'FOOTBALL' ? card.anyPlayer.aaL5 : card.anyPlayer.nbaL5,
-              l10Aa: sport === 'FOOTBALL' ? card.anyPlayer.aaL10 : null,
-              dsL5: sport === 'FOOTBALL' ? card.anyPlayer.dsL5 : null,
-              l10: card.anyPlayer.l10 ?? null
-            } : null
-          };
-        }),
-        endCursor: connection.pageInfo.endCursor,
-        hasNextPage: connection.pageInfo.hasNextPage
-      });
+      return sendJson(res, 200, await cache.get(cacheKey).payload);
     } catch (error) {
+      cache.delete(cacheKey);
       console.error(`Sorare gallery page failed (${sport}):`, error.message);
       return sendJson(res, 502, { error: 'gallery_unavailable', detail: error.message });
     }
