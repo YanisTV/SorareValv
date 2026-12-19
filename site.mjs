@@ -473,6 +473,7 @@ const server = createServer(async (req, res) => {
     '/builder.css': ['builder.css', 'text/css; charset=utf-8'],
     '/polish.css': ['polish.css', 'text/css; charset=utf-8'],
     '/noel.css': ['noel.css', 'text/css; charset=utf-8'],
+    '/mobile.css': ['mobile.css', 'text/css; charset=utf-8'],
     '/noel.js': ['noel.js', 'text/javascript; charset=utf-8'],
     '/SorareValv-logo.png': ['SorareValv-logo.png', 'image/png']
   };

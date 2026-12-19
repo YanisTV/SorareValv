@@ -85,6 +85,9 @@
       alpha: 0.35 + Math.random() * 0.55,
     });
     const resize = () => {
+      // Sur téléphone, la barre d'adresse qui apparaît/disparaît change la hauteur à chaque défilement :
+      // on ne recrée le canevas que si la largeur change ou si la hauteur change beaucoup.
+      if (width && window.innerWidth === width && Math.abs(window.innerHeight - height) < 160) return;
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       width = window.innerWidth;
       height = window.innerHeight;
@@ -95,8 +98,15 @@
       while (flakes.length < target) flakes.push(makeFlake(true));
       flakes.length = target;
     };
+    let idle = 0;
     const tick = () => {
       ctx.clearRect(0, 0, width, height);
+      // Pas de neige dans l'application sur téléphone : elle ralentit le défilement de la liste.
+      if (appView && !appView.hidden && window.innerWidth <= 700) {
+        frame = 0;
+        idle = setTimeout(start, 1500);
+        return;
+      }
       ctx.fillStyle = '#fff';
       // Neige plus légère dans la galerie pour garder les chiffres lisibles.
       const inApp = appView && !appView.hidden;
@@ -115,8 +125,8 @@
       }
       frame = requestAnimationFrame(tick);
     };
-    const start = () => { if (!frame && snowOn && !document.hidden) frame = requestAnimationFrame(tick); };
-    const stop = () => { cancelAnimationFrame(frame); frame = 0; ctx.clearRect(0, 0, width, height); };
+    const start = () => { clearTimeout(idle); if (!frame && snowOn && !document.hidden) frame = requestAnimationFrame(tick); };
+    const stop = () => { clearTimeout(idle); cancelAnimationFrame(frame); frame = 0; ctx.clearRect(0, 0, width, height); };
     resize();
     window.addEventListener('resize', resize);
     document.addEventListener('visibilitychange', () => (document.hidden ? stop() : start()));

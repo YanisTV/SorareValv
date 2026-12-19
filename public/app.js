@@ -48,6 +48,158 @@ function startApp() {
   const galleryError = document.querySelector('#gallery-error');
   const loadingRetry = document.querySelector('#loading-retry');
   const pitch = document.querySelector('#pitch');
+
+  // ---- Mobile : deux onglets (Mes cartes / Mon équipe), fiche joueur en plein écran, filtres repliés ----
+  const mobileQuery = window.matchMedia('(max-width: 700px)');
+  const isMobile = () => mobileQuery.matches;
+  const galleryPanel = document.querySelector('.gallery-panel');
+  const toast = document.querySelector('#m-toast');
+  const viewScroll = { cards: 0, team: 0 };
+  const CARDS_PAGE = 40;
+  let toastTimer = 0;
+  let toastAction = null;
+  let cardsTimer = 0;
+  let lastTouch = 0;
+  let lastScroll = 0;
+  const moreObserver = 'IntersectionObserver' in window
+    ? new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      moreObserver.disconnect();
+      showMoreCards();
+    }, { root: null, rootMargin: '700px 0px' })
+    : null;
+
+  document.querySelectorAll('#m-nav [data-mview]').forEach(button => button.addEventListener('click', () => setMobileView(button.dataset.mview)));
+  document.querySelector('#m-filters').addEventListener('click', () => {
+    const open = !galleryPanel.classList.contains('filters-open');
+    galleryPanel.classList.toggle('filters-open', open);
+    document.querySelector('#m-filters').setAttribute('aria-expanded', String(open));
+  });
+  document.querySelector('#m-position-chip').addEventListener('click', () => {
+    state.position = 'ALL';
+    document.querySelector('#position-filter').value = 'ALL';
+    renderCards();
+  });
+  document.querySelector('#m-toast-action').addEventListener('click', () => {
+    const run = toastAction;
+    hideToast();
+    run?.();
+  });
+  detail.addEventListener('click', event => {
+    if (event.target.closest('[data-close-detail]')) { closeDetail(); return; }
+    if (event.target.closest('[data-detail-add]') && state.detailCard) {
+      const card = state.detailCard;
+      closeDetail();
+      addCard(card);
+    }
+  });
+  window.addEventListener('popstate', () => { if (!detail.hidden) hideDetail(); });
+  document.addEventListener('pointerdown', () => { lastTouch = performance.now(); }, { passive: true });
+  window.addEventListener('scroll', () => { lastScroll = performance.now(); }, { passive: true });
+  list.addEventListener('scroll', () => { lastScroll = performance.now(); }, { passive: true });
+  mobileQuery.addEventListener?.('change', () => { if (!isMobile()) document.documentElement.classList.remove('sheet-open'); });
+
+  function setMobileView(view) {
+    const current = appView.dataset.mview || 'cards';
+    if (current !== view) viewScroll[current] = window.scrollY;
+    appView.dataset.mview = view;
+    document.querySelectorAll('#m-nav [data-mview]').forEach(button => {
+      const active = button.dataset.mview === view;
+      button.classList.toggle('is-active', active);
+      if (active) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    });
+    hideToast();
+    if (isMobile() && current !== view) window.scrollTo(0, viewScroll[view] || 0);
+  }
+
+  function showToast(message, action = null) {
+    if (!isMobile() || appView.hidden) return;
+    document.querySelector('#m-toast-text').textContent = message;
+    const button = document.querySelector('#m-toast-action');
+    button.hidden = !action;
+    if (action) button.textContent = action.label;
+    toastAction = action?.run || null;
+    toast.hidden = false;
+    toast.classList.remove('is-in');
+    void toast.offsetWidth;
+    toast.classList.add('is-in');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(hideToast, action ? 4500 : 3200);
+  }
+
+  function hideToast() {
+    clearTimeout(toastTimer);
+    toast.hidden = true;
+    toastAction = null;
+  }
+
+  // Data that arrives in the background (scores, summaries) refreshes the list at most every 150 ms,
+  // and never while the visitor is touching or scrolling it (a rebuilt row would swallow the tap).
+  function scheduleRenderCards() {
+    if (cardsTimer) return;
+    const run = () => {
+      const now = performance.now();
+      if (now - lastTouch < 450 || now - lastScroll < 250) {
+        cardsTimer = setTimeout(run, 250);
+        return;
+      }
+      cardsTimer = 0;
+      renderCards();
+    };
+    cardsTimer = setTimeout(run, 150);
+  }
+
+  function showMoreCards() {
+    state.renderLimit = (state.renderLimit || CARDS_PAGE) + CARDS_PAGE;
+    renderCards();
+  }
+
+  function activeFilterCount() {
+    let count = 0;
+    if (state.position !== 'ALL') count++;
+    if (state.tier !== 'ALL') count++;
+    if (state.edition !== 'ALL') count++;
+    if (state.matchDay !== 'ALL') count++;
+    if (state.rarity !== 'ALL') count++;
+    if (document.querySelector('#hide-dnp').checked) count++;
+    if (document.querySelector('#followed-only').checked) count++;
+    if (Number(document.querySelector('#min-stars').value || 0) > 0) count++;
+    count += ['#min-score', '#max-score', '#min-l10', '#max-l10'].filter(selector => document.querySelector(selector).value !== '').length;
+    return count;
+  }
+
+  function renderMobileFilterState() {
+    const count = activeFilterCount();
+    const badge = document.querySelector('#m-filters-count');
+    badge.hidden = !count;
+    badge.textContent = String(count);
+    const chip = document.querySelector('#m-position-chip');
+    chip.hidden = state.position === 'ALL';
+    if (!chip.hidden) {
+      const label = document.querySelector('#position-filter').selectedOptions[0]?.textContent || state.position;
+      chip.innerHTML = `Poste : ${escapeHtml(label)} <span aria-hidden="true">✕</span>`;
+      chip.setAttribute('aria-label', `Retirer le filtre de poste ${label}`);
+    }
+  }
+
+  function setDetail(html) {
+    detail.innerHTML = `<button type="button" class="detail-close" data-close-detail>← Retour</button>${html}`;
+  }
+
+  function openDetailSheet() {
+    if (!isMobile()) return;
+    document.documentElement.classList.add('sheet-open');
+    detail.scrollTop = 0;
+    hideToast();
+    if (!history.state?.svDetail) history.pushState({ svDetail: true }, '');
+  }
+
+  function closeDetail() {
+    if (isMobile() && history.state?.svDetail) history.back();
+    else hideDetail();
+  }
+
   const summaryQueue = [];
   let activeSummaries = 0;
   let summaryFilterTimer = null;
@@ -66,7 +218,7 @@ function startApp() {
           if (!state.summaryCache.has(key) && !state.summaryFailed.has(key)) queueSummary(card, entry.target);
         }
       }
-    }, { root: list, rootMargin: '100px 0px' })
+    }, { root: null, rootMargin: '100px 0px' })
     : null;
 
   // Last 5 games per player (mini chart), fetched only for rows that scroll into view.
@@ -83,7 +235,7 @@ function startApp() {
         const slug = entry.target.dataset.playerSlug;
         if (slug) queueRecent(slug, state.sport);
       }
-    }, { root: list, rootMargin: '150px 0px' })
+    }, { root: null, rootMargin: '150px 0px' })
     : null;
 
   function queueRecent(playerSlug, sport) {
@@ -261,6 +413,7 @@ function startApp() {
     });
     const football = state.sport === 'FOOTBALL';
     document.querySelector('#builder-mode').textContent = football ? 'Football · Arcade' : 'Basketball · Set';
+    document.querySelector('#m-nav-team-ico').textContent = football ? '⚽' : '🏀';
     document.querySelector('#reco-title').textContent = football ? 'Lineup recommandée' : 'Lineup du soir';
     document.querySelector('#reco-sub').textContent = football
       ? 'Les 5 meilleurs choix et le capitaine selon le score prévu'
@@ -533,6 +686,9 @@ function startApp() {
   }
 
   function renderCards() {
+    clearTimeout(cardsTimer);
+    cardsTimer = 0;
+    renderMobileFilterState();
     document.querySelector('#followed-count').textContent = String(countFollowedPlayers());
     const term = search.value.trim().toLocaleLowerCase('fr');
     const availableOnly = document.querySelector('#available-only').checked;
@@ -565,6 +721,18 @@ function startApp() {
       return matchesText && (state.rarity === 'ALL' || card.rarity === state.rarity) && matchesPosition && matchesTier && matchesDay && matchesAvailability && matchesDnp && matchesFollowed && matchesStars && matchesL5 && matchesL10;
     });
     filtered.sort((a, b) => compareCards(a, b, state.sort, state));
+    // Only the first rows are built; more are added when the visitor reaches the end of the list.
+    const signature = [state.sport, term, availableOnly, hideDnp, minStars, minScore, maxScore, minL10, maxL10, selectedDay, state.rarity, state.position, state.tier, state.edition, state.sort, document.querySelector('#followed-only').checked].join('|');
+    const filtersChanged = signature !== state.renderSignature;
+    if (filtersChanged) {
+      state.renderSignature = signature;
+      state.renderLimit = CARDS_PAGE;
+    }
+    moreObserver?.disconnect();
+    if (filtersChanged && isMobile() && !appView.hidden) {
+      const top = list.getBoundingClientRect().top;
+      if (top < 0) window.scrollTo(0, window.scrollY + top - 140);
+    }
     if (!filtered.length) {
       const noFollowedPlayers = document.querySelector('#followed-only').checked && countFollowedPlayers() === 0;
       list.innerHTML = `<div class="empty-list">${noFollowedPlayers ? 'Aucun joueur suivi pour le moment. Clique sur ◇ dans une ligne pour garder un joueur sous la main.' : term && state.hasNextPage ? 'Aucun résultat dans les cartes chargées. Charge la suite pour étendre la recherche.' : 'Aucune carte ne correspond à ces filtres.'}</div>`;
@@ -576,7 +744,7 @@ function startApp() {
     document.querySelector('#search-hint').textContent = `${filtered.length} affichées / ${state.cards.length} chargées`;
     renderBudgetNote(budget);
     const fragment = document.createDocumentFragment();
-    filtered.forEach(card => {
+    filtered.slice(0, state.renderLimit || CARDS_PAGE).forEach(card => {
       const row = document.createElement('div');
       row.className = 'gallery-row';
       row.draggable = true;
@@ -627,7 +795,18 @@ function startApp() {
       const needsSummary = card.playerSlug && !state.summaryCache.has(key) && !state.summaryFailed.has(key);
       if (card.playerSlug && summaryObserver && needsSummary) summaryObserver.observe(row);
     });
+    const remaining = filtered.length - Math.min(filtered.length, state.renderLimit || CARDS_PAGE);
+    let more = null;
+    if (remaining > 0) {
+      more = document.createElement('button');
+      more.type = 'button';
+      more.className = 'show-more-cards';
+      more.textContent = `Afficher plus · encore ${remaining.toLocaleString('fr-FR')} carte${remaining > 1 ? 's' : ''}`;
+      more.addEventListener('click', showMoreCards);
+      fragment.append(more);
+    }
     list.replaceChildren(fragment);
+    if (more && moreObserver) moreObserver.observe(more);
     loadMore.hidden = !state.hasNextPage;
   }
 
@@ -650,7 +829,7 @@ function startApp() {
         .finally(() => {
           state.summaryPending.delete(task.key);
           activeSummaries--;
-          if (task.sport === state.sport) renderCards();
+          if (task.sport === state.sport) scheduleRenderCards();
           drainSummaryQueue();
         });
     }
@@ -671,7 +850,7 @@ function startApp() {
         if (member?.playerSlug === card.playerSlug && member.scores) member.scores = { ...member.scores, ...data };
       });
       if (sport === state.sport) {
-        renderCards();
+        scheduleRenderCards();
         renderTeam();
       }
       return data;
@@ -693,7 +872,7 @@ function startApp() {
     const fullScores = { ...data, l10: summary?.l10 ?? null, l10Aa: summary?.l10Aa ?? null };
     state.scoreCache.set(key, fullScores);
     if (sport === state.sport) {
-      renderCards();
+      scheduleRenderCards();
       renderTeam();
     }
     return fullScores;
@@ -703,22 +882,31 @@ function startApp() {
     if (!card.playerSlug) return;
     const sport = state.sport;
     state.selectedSlug = card.playerSlug;
-    renderCards();
+    state.detailCard = card;
+    const token = state.detailToken = (state.detailToken || 0) + 1;
+    const stale = () => sport !== state.sport || state.selectedSlug !== card.playerSlug || token !== state.detailToken;
+    if (!isMobile()) renderCards();
     detail.hidden = false;
     detail.classList.remove('empty-detail');
-    detail.innerHTML = '<div class="loading-detail"><div><div class="spinner"></div>Chargement des scores…</div></div>';
+    setDetail(`<div class="detail-content"><div class="eyebrow">FICHE JOUEUR</div><h2>${escapeHtml(card.name)}</h2></div><div class="loading-detail"><div><div class="spinner"></div>Chargement des scores…</div></div>`);
+    openDetailSheet();
     try {
       const scores = await getPlayerScores(card, sport);
-      if (sport !== state.sport || state.selectedSlug !== card.playerSlug) return;
+      if (stale()) return;
       if (scores) {
         renderDetail(card, scores);
         loadPlayerSchedule(card, sport, scores);
       }
-      else detail.innerHTML = `<div class="detail-content"><div class="eyebrow">FICHE JOUEUR</div><h2>${escapeHtml(card.name)}</h2><p class="insufficient">Les scores de ce joueur ne sont pas disponibles pour le moment.</p></div>`;
+      else setDetail(`<div class="detail-content"><div class="eyebrow">FICHE JOUEUR</div><h2>${escapeHtml(card.name)}</h2><p class="insufficient">Les scores de ce joueur ne sont pas disponibles pour le moment.</p></div>${detailActions(card)}`);
     } catch {
-      if (sport !== state.sport || state.selectedSlug !== card.playerSlug) return;
-      detail.innerHTML = `<div class="detail-content"><div class="eyebrow">FICHE JOUEUR</div><h2>${escapeHtml(card.name)}</h2><p class="insufficient">Les scores de ce joueur ne sont pas disponibles pour le moment. Tu peux réessayer en le sélectionnant à nouveau.</p></div>`;
+      if (stale()) return;
+      setDetail(`<div class="detail-content"><div class="eyebrow">FICHE JOUEUR</div><h2>${escapeHtml(card.name)}</h2><p class="insufficient">Les scores de ce joueur ne sont pas disponibles pour le moment. Tu peux réessayer en le sélectionnant à nouveau.</p></div>${detailActions(card)}`);
     }
+  }
+
+  function detailActions(card) {
+    const inTeam = Object.values(currentTeam().slots).some(member => member?.playerSlug === card.playerSlug);
+    return `<div class="detail-actions"><button type="button" class="detail-add" data-detail-add ${inTeam ? 'disabled' : ''}>${inTeam ? '✓ Déjà dans ton équipe' : '+ Ajouter à mon équipe'}</button></div>`;
   }
 
   async function loadPlayerSchedule(card, sport, scores) {
@@ -868,16 +1056,20 @@ function startApp() {
 
   function chooseSlot(card) {
     const team = currentTeam();
-    if (state.pendingSlot) {
-      if (team.slots[state.pendingSlot]) {
-        setTeamMessage(`L’emplacement ${slotLabel(state.pendingSlot)} est déjà pris.`);
-        return null;
-      }
-      return state.pendingSlot;
+    if (state.sport === 'NBA') {
+      if (state.pendingSlot && !team.slots[state.pendingSlot]) return state.pendingSlot;
+      const free = Object.keys(team.slots).find(key => !team.slots[key]) || null;
+      if (!free) setTeamMessage('Équipe complète · retire un joueur pour en ajouter un autre.');
+      return free;
     }
-    if (state.sport === 'NBA') return Object.keys(team.slots).find(key => !team.slots[key]) || null;
-    const slot = firstEmptyFootballSlot(team);
-    if (!slot) setTeamMessage('Aucun emplacement compatible disponible. Choisis un emplacement libre sur le terrain.');
+    // Football: the selected position first, otherwise the first free slot this card can play.
+    if (state.pendingSlot && !team.slots[state.pendingSlot] && canPlay(card, state.pendingSlot)) return state.pendingSlot;
+    const slot = ['GK', 'DF', 'MD', 'FW', 'EXTRA'].find(key => !team.slots[key] && canPlay(card, key));
+    if (!slot) {
+      setTeamMessage(Object.values(team.slots).every(Boolean)
+        ? 'Équipe complète · retire un joueur pour en ajouter un autre.'
+        : `Plus de place pour ${card.name} : son poste est déjà pris. Retire un joueur ou choisis un autre poste.`);
+    }
     return slot || null;
   }
 
@@ -934,6 +1126,11 @@ function startApp() {
           : `Emplacement ${slotLabel(key)} sélectionné. Clique sur + dans la galerie ou dépose une carte ici.`);
         renderTeam();
         renderCards();
+        if (isMobile()) {
+          viewScroll.cards = 0;
+          setMobileView('cards');
+          showToast(state.sport === 'FOOTBALL' ? `Poste ${slotLabel(key)} · touche + sur un joueur pour l’ajouter.` : 'Touche + sur un joueur pour l’ajouter.');
+        }
       }
     });
     slot.addEventListener('dragover', event => { event.preventDefault(); slot.classList.add('drop-hover'); });
@@ -1006,6 +1203,14 @@ function startApp() {
       valvRange.textContent = '';
     }
     document.querySelector('#team-count').textContent = `${members.length} / 5`;
+    const navCount = document.querySelector('#m-nav-team');
+    if (navCount.textContent !== `${members.length}/5`) {
+      navCount.textContent = `${members.length}/5`;
+      navCount.classList.toggle('is-full', members.length === 5);
+      navCount.classList.remove('is-bump');
+      void navCount.offsetWidth;
+      navCount.classList.add('is-bump');
+    }
     const captainMember = football ? members.find(member => member.slug === currentTeam().captain) : null;
     document.querySelector('#captain-summary').hidden = !football;
     document.querySelector('#team-captain').textContent = captainMember ? captainMember.name : 'Aucun';
@@ -1362,8 +1567,8 @@ function startApp() {
     const identity = card.positions?.length ? card.positions.map(shortPosition).join(' / ') : football ? 'Football' : 'NBA';
     detail.hidden = false;
     detail.classList.remove('empty-detail');
-    detail.innerHTML = `<div class="detail-content"><div class="detail-top detail-hero"><div class="detail-artwork">${avatarMarkup(card.name.split(/\s+/).slice(0,2).map(part=>part[0]||'').join('').toUpperCase(), card.imageUrl)}</div><div class="detail-title"><div class="eyebrow">${football ? 'RAPPORT JOUEUR · FOOTBALL' : 'SCOUT REPORT · BASKETBALL'}</div><h2>${escapeHtml(card.name)}</h2><div class="detail-tags"><span class="detail-tag rarity-tag ${rarityClass(card.rarity)}"><i class="rarity-dot ${rarityClass(card.rarity)}"></i>${escapeHtml(card.rarity ? rarityLabel(card.rarity) : 'Carte')}</span>${card.edition ? `<span class="detail-tag">${editionMarkup(card.edition)}</span>` : ''}<span class="detail-tag">${escapeHtml(identity)}</span>${card.tier ? `<span class="detail-tag tier">${escapeHtml(tierLabel(card.tier))}</span>` : ''}</div><div class="detail-hero-form"><span>FORME MOYENNE L5</span><b>${scores.l5 === null ? '—' : format(scores.l5)}</b><small>${scores.appearances} apparitions terminées disponibles</small></div></div></div><section class="player-schedule"><div class="schedule-heading"><div><div class="eyebrow">CALENDRIER</div><h3>Choisir un jour ou un match</h3></div><label class="schedule-picker"><span>JOUR</span><select id="game-day-select" disabled><option>Chargement du calendrier…</option></select></label></div><div id="game-day-display" class="game-day-display"><div class="schedule-empty">Chargement des prochains matchs…</div></div></section><div class="metric-grid"><article class="metric-card primary"><div class="metric-label">${titleMetric}</div><div class="metric-value">${scores.l5 === null ? '—' : format(scores.l5)}</div><div class="metric-caption">${scores.latestValues?.length || 0}/5 apparitions terminées</div></article>${ds}<article class="metric-card"><div class="metric-label">${weightedLabel}</div><div class="metric-value">${weightedValue}</div><div class="metric-caption">${scores.weighted === null ? 'En attente de données' : 'Indicateur de forme récente'}</div></article></div>${missing}<div class="section-title">Scores récents <small>du plus récent au plus ancien</small></div>${bars}${stats}<p class="detail-copy">${scores.nonFinal} score(s) non définitif(s) écarté(s) du calcul. Les historiques peuvent être incomplets selon le joueur.</p></div>`;
-    detail.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    setDetail(`<div class="detail-content"><div class="detail-top detail-hero"><div class="detail-artwork">${avatarMarkup(card.name.split(/\s+/).slice(0,2).map(part=>part[0]||'').join('').toUpperCase(), card.imageUrl)}</div><div class="detail-title"><div class="eyebrow">${football ? 'RAPPORT JOUEUR · FOOTBALL' : 'SCOUT REPORT · BASKETBALL'}</div><h2>${escapeHtml(card.name)}</h2><div class="detail-tags"><span class="detail-tag rarity-tag ${rarityClass(card.rarity)}"><i class="rarity-dot ${rarityClass(card.rarity)}"></i>${escapeHtml(card.rarity ? rarityLabel(card.rarity) : 'Carte')}</span>${card.edition ? `<span class="detail-tag">${editionMarkup(card.edition)}</span>` : ''}<span class="detail-tag">${escapeHtml(identity)}</span>${card.tier ? `<span class="detail-tag tier">${escapeHtml(tierLabel(card.tier))}</span>` : ''}</div><div class="detail-hero-form"><span>FORME MOYENNE L5</span><b>${scores.l5 === null ? '—' : format(scores.l5)}</b><small>${scores.appearances} apparitions terminées disponibles</small></div></div></div><section class="player-schedule"><div class="schedule-heading"><div><div class="eyebrow">CALENDRIER</div><h3>Choisir un jour ou un match</h3></div><label class="schedule-picker"><span>JOUR</span><select id="game-day-select" disabled><option>Chargement du calendrier…</option></select></label></div><div id="game-day-display" class="game-day-display"><div class="schedule-empty">Chargement des prochains matchs…</div></div></section><div class="metric-grid"><article class="metric-card primary"><div class="metric-label">${titleMetric}</div><div class="metric-value">${scores.l5 === null ? '—' : format(scores.l5)}</div><div class="metric-caption">${scores.latestValues?.length || 0}/5 apparitions terminées</div></article>${ds}<article class="metric-card"><div class="metric-label">${weightedLabel}</div><div class="metric-value">${weightedValue}</div><div class="metric-caption">${scores.weighted === null ? 'En attente de données' : 'Indicateur de forme récente'}</div></article></div>${missing}<div class="section-title">Scores récents <small>du plus récent au plus ancien</small></div>${bars}${stats}<p class="detail-copy">${scores.nonFinal} score(s) non définitif(s) écarté(s) du calcul. Les historiques peuvent être incomplets selon le joueur.</p></div>${detailActions(card)}`);
+    if (!isMobile()) detail.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }
 
   function makeScoreBars(values) {
@@ -1383,8 +1588,16 @@ function startApp() {
     return `<div class="section-title">Stats contributives <small>moyenne par match · L5</small></div><div class="stat-list">${stats.map(([name, value]) => `<div class="stat-item"><span>${escapeHtml(name.replaceAll('_', ' ').toLowerCase())}</span><b>${format(value)}</b></div>`).join('')}</div>`;
   }
 
-  function hideDetail() { detail.hidden = true; }
-  function setTeamMessage(message) { document.querySelector('#team-message').textContent = message; }
+  function hideDetail() {
+    detail.hidden = true;
+    state.detailToken = (state.detailToken || 0) + 1;
+    document.documentElement.classList.remove('sheet-open');
+  }
+  function setTeamMessage(message) {
+    document.querySelector('#team-message').textContent = message;
+    // On a phone the team is on its own tab: repeat the message where the visitor is.
+    if (appView.dataset.mview !== 'team') showToast(message, { label: 'Voir l’équipe', run: () => setMobileView('team') });
+  }
 }
 
 function renderStars(value, className = 'player-stars') {

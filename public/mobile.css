@@ -1,0 +1,110 @@
+/* SorareValv — application sur téléphone (≤ 700 px).
+   Deux onglets en bas (Mes cartes / Mon équipe), fiche joueur en plein écran,
+   filtres repliés derrière un bouton, liste qui défile avec la page. */
+
+/* Éléments réservés au téléphone : invisibles sur ordinateur */
+.m-nav, .m-toast, .m-filterbar, .detail-close { display: none; }
+.m-filters-area { display: contents; }
+.filter-status { min-height: 0; padding: 2px 0 6px; justify-content: flex-end; }
+
+/* Bouton « Afficher plus » au bout de la liste */
+.show-more-cards {
+  display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 100%;
+  margin: 8px 0 4px; padding: 12px; border-radius: 10px; border: 1px dashed #3a3b44;
+  background: #18191e; color: #c9cbd2; font: 600 12px var(--body); cursor: pointer;
+}
+.show-more-cards:hover { border-color: #ffd43b88; color: #ffe27b; }
+
+/* Ajouter depuis la fiche joueur */
+.detail-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
+.detail-add { padding: 11px 18px; border: 0; border-radius: 10px; background: #ffd43b; color: #171912; font: 800 13px var(--body); cursor: pointer; box-shadow: 0 10px 26px #ffd43b33; }
+.detail-add:disabled { background: #2a2b32; color: #9a9ca6; box-shadow: none; cursor: default; }
+
+@media (max-width: 700px) {
+  /* Plus léger à afficher : pas de flou derrière la barre du haut, en-têtes fixes réduits */
+  .topbar { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; background: #111216 !important; }
+  .sport-tabs { position: static !important; margin-bottom: 10px !important; }
+  .page-heading, .app-footer, .builder-legend, .search-box kbd { display: none !important; }
+  .workspace { padding-bottom: calc(100px + env(safe-area-inset-bottom)) !important; }
+  .gallery-panel, .builder-panel { box-shadow: none !important; }
+  #app-view:not([hidden]) ~ .noel-snow, #app-view:not([hidden]) ~ .noel-toggle { display: none !important; }
+
+  /* Un seul onglet visible à la fois */
+  #app-view[data-mview="cards"] .builder-panel { display: none !important; }
+  #app-view[data-mview="team"] .gallery-panel { display: none !important; }
+
+  /* La liste défile avec la page (plus de liste dans la liste) */
+  .card-list { max-height: none !important; min-height: 0 !important; overflow: visible !important; padding-right: 0 !important; }
+  .show-more-cards { min-height: 48px; font-size: 14px; }
+
+  /* Filtres repliés */
+  .panel-head { margin-bottom: 10px !important; }
+  .m-filterbar { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 2px; }
+  .m-filters-btn, .m-position-chip {
+    display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 14px;
+    color: #f0f0f2; font: 600 14px var(--body); cursor: pointer;
+  }
+  .m-filters-btn { border-radius: 11px; border: 1px solid #3a3b44; background: #1b1c22; }
+  .m-filters-btn b { display: grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #ffd43b; color: #171912; font: 800 11px var(--mono); }
+  .m-filters-btn b[hidden] { display: none; }
+  .gallery-panel.filters-open .m-filters-btn { border-color: #ffd43b88; background: #ffd43b14; }
+  .m-position-chip { border-radius: 999px; border: 1px solid #ffd43b66; background: #ffd43b18; color: #ffe27b; }
+  .m-position-chip span { font-size: 12px; opacity: .8; }
+  .m-position-chip[hidden] { display: none; }
+  .m-filters-area { display: none; }
+  .gallery-panel.filters-open .m-filters-area { display: block; margin-top: 10px; padding: 12px; border: 1px solid #2c2d35; border-radius: 13px; background: #15161b; }
+  .filter-status { margin: 8px 0 6px !important; }
+
+  /* Barre d'onglets en bas */
+  .m-nav {
+    position: fixed; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 55;
+    display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px;
+    border-radius: 18px; border: 1px solid #ffffff1f; background: #16171cf5;
+    box-shadow: 0 14px 40px #000c;
+  }
+  .m-nav button {
+    display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 50px;
+    border: 0; border-radius: 13px; background: transparent; color: #a3a5ae; font: 700 14px var(--body); cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .m-nav button.is-active { background: linear-gradient(135deg, #ffd43b, #ffbf3b); color: #171912; box-shadow: 0 8px 22px #ffd43b33; }
+  .m-nav-ico { font-size: 18px; line-height: 1; }
+  .m-nav-count { min-width: 34px; padding: 3px 7px; border-radius: 999px; background: #2a2b33; color: #f4f4f6; font: 800 12px var(--mono); text-align: center; }
+  .m-nav button.is-active .m-nav-count { background: #0000002e; color: #171912; }
+  .m-nav-count.is-full { background: #2fd0a0 !important; color: #06231a !important; }
+  .m-nav-count.is-bump { animation: mNavBump .45s ease; }
+  @keyframes mNavBump { 40% { transform: scale(1.35); } }
+
+  /* Message après une action (ajout, erreur…) */
+  .m-toast {
+    position: fixed; left: 12px; right: 12px; bottom: calc(84px + env(safe-area-inset-bottom)); z-index: 56;
+    display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px;
+    border-radius: 14px; border: 1px solid #ffd43b55; background: #1f2027fa; color: #f4f4f6;
+    font-size: 14px; line-height: 1.35; box-shadow: 0 14px 36px #000b;
+  }
+  .m-toast[hidden] { display: none; }
+  .m-toast.is-in { animation: mToastIn .25s ease-out; }
+  .m-toast span { flex: 1; min-width: 0; }
+  .m-toast button { flex: none; min-height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: #ffd43b; color: #171912; font: 800 13px var(--body); cursor: pointer; }
+  .m-toast button[hidden] { display: none; }
+  @keyframes mToastIn { from { opacity: 0; transform: translateY(12px); } }
+
+  /* Fiche joueur en plein écran */
+  .detail-panel:not([hidden]) {
+    position: fixed !important; inset: 0 !important; z-index: 70 !important; margin: 0 !important;
+    min-height: 0 !important; max-width: none !important; border: 0 !important; border-radius: 0 !important;
+    padding: 0 14px calc(20px + env(safe-area-inset-bottom)) !important; overflow-y: auto; overscroll-behavior: contain;
+    background: #111216 !important; box-shadow: none !important; animation: mSheetIn .22s ease-out both !important;
+  }
+  @keyframes mSheetIn { from { opacity: 0; transform: translateY(24px); } }
+  html.sheet-open, html.sheet-open body { overflow: hidden; }
+  .detail-close {
+    display: flex; align-items: center; position: sticky; top: 0; z-index: 3;
+    width: calc(100% + 28px); margin: 0 -14px 14px; padding: 16px 18px;
+    border: 0; border-bottom: 1px solid #26272e; background: #111216f5;
+    color: #ffd43b; font: 700 16px var(--body); text-align: left; cursor: pointer;
+  }
+  .detail-panel .loading-detail { min-height: 50vh; }
+  .detail-actions { position: sticky; bottom: 0; z-index: 3; margin: 18px -14px 0; padding: 14px 14px 4px; background: linear-gradient(#11121200, #111216 35%); }
+  .detail-add { width: 100%; min-height: 52px; font-size: 15px; }
+}
