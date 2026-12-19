@@ -48,6 +48,14 @@ function startApp() {
   const galleryError = document.querySelector('#gallery-error');
   const loadingRetry = document.querySelector('#loading-retry');
   const pitch = document.querySelector('#pitch');
+  const GALLERY_RARITIES = ['common', 'limited', 'rare', 'super_rare', 'unique', 'custom_series'];
+  const GALLERY_POSITIONS = {
+    FOOTBALL: ['Goalkeeper', 'Defender', 'Midfielder', 'Forward', 'Coach', 'Unknown'],
+    NBA: ['basketball_guard', 'basketball_forward', 'basketball_center', 'Unknown']
+  };
+  const SPLIT_ABOVE = 100;
+  const PARALLEL_PAGES = 5;
+  const STALE_LOAD = new Error('stale_load');
 
   // ---- Mobile : deux onglets (Mes cartes / Mon équipe), fiche joueur en plein écran, filtres repliés ----
   const mobileQuery = window.matchMedia('(max-width: 700px)');
@@ -205,7 +213,7 @@ function startApp() {
   let summaryFilterTimer = null;
   loadingRetry.addEventListener('click', () => {
     loadingRetry.hidden = true;
-    loadCards(state.cards.length === 0);
+    loadCards(true);
   });
   const summaryObserver = 'IntersectionObserver' in window
     ? new IntersectionObserver(entries => {
@@ -438,11 +446,47 @@ function startApp() {
     pitch.querySelectorAll('.football-slot').forEach(slot => { slot.hidden = !football; });
   }
 
+  // The gallery is read in several slices at the same time (one per rarity, and per position for the
+  // big rarities) instead of one page after another. The slices are checked against the card count;
+  // if they do not add up, the gallery is read again the plain way.
+
+  async function fetchGalleryPage(sport, { after = null, rarity = null, position = null } = {}) {
+    const params = new URLSearchParams({ sport });
+    if (after) params.set('after', after);
+    if (rarity) params.set('rarity', rarity);
+    if (position) params.set('position', position);
+    const response = await fetch(`/api/cards?${params}`);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.detail || data.error || 'gallery_unavailable');
+    return data;
+  }
+
+  function addGalleryCards(sport, cards, seen) {
+    for (const card of cards) {
+      if (seen.has(card.slug)) continue;
+      seen.add(card.slug);
+      state.cards.push(card);
+      if (card.playerSlug) state.summaryCache.set(scoreKey(card.playerSlug, sport), card.summary || null);
+    }
+  }
+
+  function showGalleryProgress() {
+    const loaded = state.cards.length;
+    const total = Math.max(state.totalCount || 0, loaded);
+    document.querySelector('#card-count').textContent = total.toLocaleString('fr-FR');
+    document.querySelector('#loaded-count').textContent = `Chargement… ${loaded.toLocaleString('fr-FR')} / ${total.toLocaleString('fr-FR')}`;
+    updateLoading(5 + (loaded / Math.max(total, 1)) * 90,
+      'Chargement des cartes, matchs et scores L5…',
+      `${loaded.toLocaleString('fr-FR')} / ${total.toLocaleString('fr-FR')} cartes`);
+    if (!appView.hidden) scheduleRenderCards();
+  }
+
   async function loadCards(reset) {
     const requestId = ++state.requestId;
     const sport = state.sport;
     const fresh = state.freshGallery;
     state.freshGallery = false;
+    const alive = () => requestId === state.requestId && sport === state.sport;
     galleryError.hidden = true;
     loadMore.disabled = true;
     loadMore.hidden = true;
@@ -450,65 +494,57 @@ function startApp() {
       loadingRetry.hidden = true;
       updateLoading(2, 'Connexion à Sorare…', 'Préparation de ta galerie');
       state.cards = [];
+      state.totalCount = 0;
       state.endCursor = null;
       state.hasNextPage = false;
       list.innerHTML = '<div class="loading-detail"><div><div class="spinner"></div>Lecture de ta galerie…</div></div>';
       document.querySelector('#loaded-count').textContent = 'Chargement de toutes tes cartes…';
-    } else loadMore.textContent = 'Chargement des cartes restantes…';
-    // The gallery opens as soon as the first page is here; the other pages arrive in the background.
-    let shown = !reset && !appView.hidden;
-    state.backgroundLoading = true;
-    galleryPanel.classList.add('is-syncing');
+    } else {
+      loadMore.textContent = 'Chargement des cartes restantes…';
+      state.backgroundLoading = true;
+      galleryPanel.classList.add('is-syncing');
+    }
     try {
-      while (true) {
-        if (requestId !== state.requestId || sport !== state.sport) return;
-        const params = new URLSearchParams({ sport });
-        if (state.endCursor) params.set('after', state.endCursor);
-        else if (fresh) params.set('fresh', '1');
-        const response = await fetch(`/api/cards?${params}`);
-        const data = await response.json();
-        if (requestId !== state.requestId || sport !== state.sport) return;
-        if (!response.ok) throw new Error(data.detail || data.error || 'gallery_unavailable');
-        if (data.hasNextPage && (!data.cards.length || !data.endCursor || data.endCursor === state.endCursor)) {
-          throw new Error('Sorare a renvoyé une page vide ou un curseur répété. Réessaie dans quelques instants.');
+      if (reset) {
+        let complete = false;
+        try {
+          complete = await loadGalleryInSlices(sport, fresh, alive);
+        } catch (error) {
+          if (error === STALE_LOAD || !alive()) return;
+          if (error.message === 'not_connected') throw error;
+          console.warn('Lecture par tranches impossible :', error.message);
         }
-        state.cards.push(...data.cards);
-        for (const card of data.cards) {
-          if (card.playerSlug) state.summaryCache.set(scoreKey(card.playerSlug, sport), card.summary || null);
+        if (!alive()) return;
+        if (!complete) {
+          console.warn('Galerie lue par tranches incomplète : lecture page par page.');
+          state.cards = [];
+          state.endCursor = null;
+          state.hasNextPage = false;
+          await loadGalleryPages(sport, alive);
         }
-        state.totalCount = data.totalCount;
-        state.endCursor = data.endCursor;
-        state.hasNextPage = data.hasNextPage;
-        document.querySelector('#card-count').textContent = data.totalCount.toLocaleString('fr-FR');
-        document.querySelector('#loaded-count').textContent = state.hasNextPage
-          ? `Chargement en arrière-plan… ${state.cards.length.toLocaleString('fr-FR')} / ${state.totalCount.toLocaleString('fr-FR')}`
-          : `${state.cards.length.toLocaleString('fr-FR')} sur ${state.totalCount.toLocaleString('fr-FR')} cartes chargées`;
-        if (!shown) {
-          shown = true;
-          renderGalleryControls();
-          renderCards();
-          updateLoading(100, 'Tes premières cartes sont prêtes.', `${state.cards.length.toLocaleString('fr-FR')} / ${state.totalCount.toLocaleString('fr-FR')} cartes`);
-          loadingView.hidden = true;
-          appView.hidden = false;
-          window.scrollTo(0, 0);
-        } else scheduleRenderCards();
-        if (!state.hasNextPage) break;
-      }
+      } else await loadGalleryPages(sport, alive);
+      if (!alive()) return;
       state.backgroundLoading = false;
       galleryPanel.classList.remove('is-syncing');
       renderGalleryControls();
       renderCards();
       if (hasScoreRange() || state.loadAllSummariesForSort) ensureSummariesForLoaded();
       if (!document.querySelector('#reco-panel').hidden) openRecommendation({ scroll: false });
-      document.querySelector('#loaded-count').textContent = `${state.cards.length.toLocaleString('fr-FR')} sur ${state.totalCount.toLocaleString('fr-FR')} cartes chargées`;
+      document.querySelector('#card-count').textContent = Math.max(state.totalCount || 0, state.cards.length).toLocaleString('fr-FR');
+      document.querySelector('#loaded-count').textContent = `${state.cards.length.toLocaleString('fr-FR')} sur ${Math.max(state.totalCount || 0, state.cards.length).toLocaleString('fr-FR')} cartes chargées`;
       loadMore.hidden = true;
       loadMore.innerHTML = 'Charger la suite <span>↓</span>';
+      updateLoading(100, 'Cartes et données des joueurs chargées.', `${state.cards.length.toLocaleString('fr-FR')} cartes · scores L5 prêts`);
+      if (appView.hidden) {
+        loadingView.hidden = true;
+        appView.hidden = false;
+        window.scrollTo(0, 0);
+      }
     } catch (error) {
-      if (requestId !== state.requestId) return;
+      if (!alive() || error === STALE_LOAD) return;
       state.backgroundLoading = false;
       galleryPanel.classList.remove('is-syncing');
-      if (shown) {
-        // Part of the gallery is already on screen: keep it and offer to load the rest.
+      if (!appView.hidden) {
         renderGalleryControls();
         renderCards();
         galleryError.textContent = error.message === 'not_connected'
@@ -517,7 +553,6 @@ function startApp() {
         galleryError.hidden = false;
         loadMore.innerHTML = 'Charger la suite <span>↓</span>';
         loadMore.hidden = !state.hasNextPage;
-        document.querySelector('#loaded-count').textContent = `${state.cards.length.toLocaleString('fr-FR')} sur ${state.totalCount.toLocaleString('fr-FR')} cartes chargées`;
         return;
       }
       updateLoading(Math.min(95, Number(document.querySelector('#loading-percent').textContent.replace('%', '')) || 0),
@@ -527,6 +562,117 @@ function startApp() {
     } finally {
       if (requestId === state.requestId) loadMore.disabled = false;
     }
+  }
+
+  // Plain reading: one page after another (used to resume, or when the slices do not add up).
+  async function loadGalleryPages(sport, alive) {
+    const seen = new Set(state.cards.map(card => card.slug));
+    while (true) {
+      if (!alive()) return;
+      const data = await fetchGalleryPage(sport, { after: state.endCursor });
+      if (!alive()) return;
+      if (data.hasNextPage && (!data.cards.length || !data.endCursor || data.endCursor === state.endCursor)) {
+        throw new Error('Sorare a renvoyé une page vide ou un curseur répété. Réessaie dans quelques instants.');
+      }
+      addGalleryCards(sport, data.cards, seen);
+      state.totalCount = data.totalCount;
+      state.endCursor = data.endCursor;
+      state.hasNextPage = data.hasNextPage;
+      showGalleryProgress();
+      if (!state.hasNextPage) return;
+    }
+  }
+
+  // Returns true when every card of the gallery was read.
+  async function loadGalleryInSlices(sport, fresh, loadAlive) {
+    // Once one slice fails, the others stop adding cards (the gallery is then read page by page).
+    let failed = false;
+    const alive = () => !failed && loadAlive();
+    const seen = new Set();
+    const rarityTotals = new Map();
+    let expected = null;
+    let active = 0;
+    const waiting = [];
+    const page = options => new Promise((resolve, reject) => {
+      const run = () => {
+        active++;
+        fetchGalleryPage(sport, options).then(resolve, reject).finally(() => {
+          active--;
+          waiting.shift()?.();
+        });
+      };
+      if (active < PARALLEL_PAGES) run();
+      else waiting.push(run);
+    });
+    const progress = () => {
+      const sum = [...rarityTotals.values()].reduce((total, value) => total + value, 0);
+      state.totalCount = expected ?? sum;
+      showGalleryProgress();
+    };
+    const add = (cards, sliceSeen) => {
+      if (!alive()) throw STALE_LOAD;
+      for (const card of cards) sliceSeen.add(card.slug);
+      addGalleryCards(sport, cards, seen);
+      progress();
+    };
+    // Reads a slice to its end; when `first` is given, its cards are already added and reading resumes after it.
+    const readSlice = async (options, first, sliceSeen) => {
+      let data = first || await page(options);
+      if (!alive()) throw STALE_LOAD;
+      if (!first) add(data.cards, sliceSeen);
+      while (data.hasNextPage) {
+        const cursor = data.endCursor;
+        if (!cursor) throw new Error('Sorare a renvoyé une page sans curseur. Réessaie dans quelques instants.');
+        data = await page({ ...options, after: cursor });
+        if (!alive()) throw STALE_LOAD;
+        if (data.hasNextPage && (!data.cards.length || data.endCursor === cursor)) {
+          throw new Error('Sorare a renvoyé une page vide ou un curseur répété. Réessaie dans quelques instants.');
+        }
+        add(data.cards, sliceSeen);
+      }
+    };
+
+    const countParams = new URLSearchParams({ sport });
+    if (fresh) countParams.set('fresh', '1');
+    const counting = fetch(`/api/cards-count?${countParams}`)
+      .then(response => response.ok ? response.json() : null)
+      .then(data => {
+        if (Number.isFinite(data?.totalCount)) {
+          expected = data.totalCount;
+          progress();
+        }
+      })
+      .catch(() => {});
+    // After ↻ the server first forgets the pages it kept, then the slices are read again.
+    if (fresh) await counting;
+
+    const reading = Promise.all(GALLERY_RARITIES.map(async rarity => {
+      const first = await page({ rarity });
+      if (!alive()) throw STALE_LOAD;
+      rarityTotals.set(rarity, first.totalCount || 0);
+      const sliceSeen = new Set();
+      add(first.cards, sliceSeen);
+      if (!first.hasNextPage) return;
+      if (first.totalCount > SPLIT_ABOVE) {
+        await Promise.all(GALLERY_POSITIONS[sport].map(position => readSlice({ rarity, position }, null, sliceSeen)));
+        if (sliceSeen.size >= first.totalCount) return;
+      }
+      // Small rarity, or positions that do not cover every card: read this rarity page after page.
+      await readSlice({ rarity }, first, sliceSeen);
+    }));
+    try {
+      await reading;
+    } catch (error) {
+      failed = true;
+      throw error;
+    }
+    await counting;
+    if (!loadAlive()) return true;
+    const sum = [...rarityTotals.values()].reduce((total, value) => total + value, 0);
+    state.totalCount = expected ?? sum;
+    state.endCursor = null;
+    state.hasNextPage = false;
+    return seen.size >= state.totalCount;
   }
 
   function renderGalleryControls() {
